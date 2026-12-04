@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+
+{% block title %}服务器列表 - WebSSH 管理平台{% endblock %}
+
+{% block menu %}
+<li class="menu-title">管理</li>
+
+<li>
+    <a href="{{ url_for('index') }}">
+        <i class="mdi mdi-server-network"></i>
+        <span>服务器列表</span>
+    </a>
+</li>
+{% endblock %}
+
+{% block content %}
+<!-- start page title -->
+<div class="row">
+    <div class="col-12">
+        <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+            <h4 class="mb-sm-0 font-size-18">Linux 服务器
+                <span class="badge badge-soft-primary ms-2 align-middle font-size-12">共 {{ servers|length }} 台</span>
+            </h4>
+
+            <div class="page-title-right">
+                <ol class="breadcrumb m-0">
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
+                    <li class="breadcrumb-item active">服务器列表</li>
+                </ol>
+            </div>
+
+        </div>
+    </div>
+</div>
+<!-- end page title -->
+
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary waves-effect waves-light" onclick="openForm()">
+                <i class="mdi mdi-plus me-1"></i>添加服务器
+            </button>
+            <button type="button" class="btn btn-light waves-effect" onclick="testAll()">
+                <i class="mdi mdi-refresh me-1"></i>全部检测
+            </button>
+        </div>
+    </div>
+</div>
+
+{% if servers %}
+<div class="row">
+    {% for s in servers %}
+    <div class="col-xl-4 col-md-6">
+        <div class="card ws-hover" id="card-{{ s.id }}">
+            <div class="card-body">
+                <div class="d-flex align-items-start">
+                    <div class="flex-grow-1 overflow-hidden">
+                        <h5 class="font-size-16 text-truncate mb-1">{{ s.name }}</h5>
+                        <p class="text-muted font-size-13 ws-mono mb-0">{{ s.username }}@{{ s.host }}:{{ s.port }}</p>
+                    </div>
+                    <div class="flex-shrink-0 ms-2">
+                        <span class="badge badge-soft-secondary" id="badge-{{ s.id }}">未检测</span>
+                    </div>
+                </div>
+                <p class="text-muted font-size-13 mt-3 mb-0 ws-remark">{{ s.remark or '暂无备注' }}</p>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <a class="btn btn-primary btn-sm waves-effect waves-light" href="{{ url_for('server_page', sid=s.id) }}">
+                        <i class="mdi mdi-console-line me-1"></i>管理控制台
+                    </a>
+                    <button type="button" class="btn btn-light btn-sm waves-effect" onclick="testConn({{ s.id }})">测试连接</button>
+                    <button type="button" class="btn btn-light btn-sm waves-effect" onclick="openForm({{ s.id }})">编辑</button>
+                    <button type="button" class="btn btn-soft-danger btn-sm waves-effect" onclick="delServer({{ s.id }}, '{{ s.name }}')">删除</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-body text-center py-5">
+                <i class="mdi mdi-server-network display-4 text-muted"></i>
+                <h5 class="mt-3 mb-1">还没有添加任何服务器</h5>
+                <p class="text-muted mb-0">添加后即可通过浏览器使用终端、文件管理、监控与防火墙等功能</p>
+                <button type="button" class="btn btn-primary mt-4 waves-effect waves-light" onclick="openForm()">
+                    <i class="mdi mdi-plus me-1"></i>添加服务器
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<!-- 添加/编辑服务器 -->
+<div class="modal fade" id="serverModal" tabindex="-1" aria-labelledby="formTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="formTitle">添加服务器</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="serverForm" onsubmit="return submitForm(event)">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label" for="f_name">服务器名称 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="f_name" placeholder="如：生产 Web-01" required>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label" for="f_host">主机地址 <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" id="f_host" placeholder="IP 或域名" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label" for="f_port">SSH 端口 <span class="text-danger">*</span></label>
+                                <input type="number" class="form-control" id="f_port" value="22" min="1" max="65535" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label" for="f_user">登录用户名 <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" id="f_user" placeholder="root" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label" for="f_pass">登录密码 <span class="text-danger" id="pwdStar">*</span></label>
+                                <input type="password" class="form-control" id="f_pass" placeholder="密码认证">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="f_remark">备注</label>
+                        <input type="text" class="form-control" id="f_remark" placeholder="可选">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary waves-effect waves-light" id="formSubmitBtn">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+const SERVERS = {{ servers | tojson }};
+let editId = null;
+let serverModal = null;
+
+function srvModal() {
+    serverModal = serverModal || new bootstrap.Modal(document.getElementById('serverModal'));
+    return serverModal;
+}
+
+function openForm(id) {
+    editId = id || null;
+    document.getElementById('formTitle').textContent = id ? '编辑服务器' : '添加服务器';
+    document.getElementById('pwdStar').style.display = id ? 'none' : '';
+    const s = id ? SERVERS.find(x => x.id === id) : null;
+    document.getElementById('f_name').value = s ? s.name : '';
+    document.getElementById('f_host').value = s ? s.host : '';
+    document.getElementById('f_port').value = s ? s.port : 22;
+    document.getElementById('f_user').value = s ? s.username : '';
+    document.getElementById('f_pass').value = '';
+    document.getElementById('f_pass').placeholder = s ? '留空表示不修改密码' : '密码认证';
+    document.getElementById('f_remark').value = s ? (s.remark || '') : '';
+    srvModal().show();
+}
+function closeForm() { srvModal().hide(); }
+
+async function submitForm(ev) {
+    ev.preventDefault();
+    const pass = document.getElementById('f_pass').value;
+    if (!editId && !pass) { toast('请填写登录密码', false); return false; }
+    const body = {
+        name: document.getElementById('f_name').value.trim(),
+        host: document.getElementById('f_host').value.trim(),
+        port: +document.getElementById('f_port').value,
+        username: document.getElementById('f_user').value.trim(),
+        password: pass,
+        remark: document.getElementById('f_remark').value.trim(),
+    };
+    const url = editId ? '/api/servers/' + editId : '/api/servers';
+    const resp = await fetch(url, {
+        method: editId ? 'PUT' : 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+    if (data.ok) { toast('保存成功'); closeForm(); setTimeout(() => location.reload(), 600); }
+    else toast(data.msg || '保存失败', false);
+    return false;
+}
+
+async function delServer(id, name) {
+    if (!confirm('确定删除服务器「' + name + '」？该操作不可恢复。')) return;
+    const resp = await fetch('/api/servers/' + id, {method: 'DELETE'});
+    const data = await resp.json();
+    if (data.ok) { toast('已删除'); location.reload(); }
+    else toast(data.msg || '删除失败', false);
+}
+
+async function testConn(id) {
+    const badge = document.getElementById('badge-' + id);
+    badge.className = 'badge badge-soft-warning'; badge.textContent = '连接中...';
+    try {
+        const resp = await fetch('/api/servers/' + id + '/test', {method: 'POST'});
+        const data = await resp.json();
+        badge.className = 'badge badge-soft-' + (data.ok ? 'success' : 'danger');
+        badge.textContent = data.ok ? '在线' : '离线';
+        if (!data.ok) toast('连接失败: ' + data.msg, false);
+    } catch (e) {
+        badge.className = 'badge badge-soft-danger'; badge.textContent = '离线';
+    }
+}
+function testAll() { SERVERS.forEach(s => testConn(s.id)); }
+
+// 进入页面自动检测所有服务器在线状态
+window.addEventListener('load', testAll);
+</script>
+{% endblock %}

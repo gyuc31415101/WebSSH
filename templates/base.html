@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+
+    <head>
+
+        <meta charset="utf-8">
+        <title>{% block title %}WebSSH 管理平台{% endblock %}</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta content="WebSSH —— 多服务器 SSH Web 管理平台" name="description">
+        <meta content="WebSSH" name="author">
+
+        <!-- preloader css -->
+        <link rel="stylesheet" href="{{ url_for('static', filename='css/preloader.min.css') }}" type="text/css">
+
+        <!-- Bootstrap Css -->
+        <link href="{{ url_for('static', filename='css/bootstrap.min.css') }}" id="bootstrap-style" rel="stylesheet" type="text/css">
+        <!-- Icons Css -->
+        <link href="{{ url_for('static', filename='css/icons.min.css') }}" rel="stylesheet" type="text/css">
+        <!-- App Css-->
+        <link href="{{ url_for('static', filename='css/app.min.css') }}" id="app-style" rel="stylesheet" type="text/css">
+
+        {% block head %}{% endblock %}
+
+        <!-- 应用级补充样式：仅覆盖 Minia 未提供的部分（终端、总览图表等） -->
+        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261205f" rel="stylesheet" type="text/css">
+
+    </head>
+
+    <body class="{% block body_class %}{% endblock %}">
+
+        <!-- Begin page -->
+        <div id="layout-wrapper">
+
+            <header id="page-topbar">
+                <div class="navbar-header">
+                    <div class="d-flex">
+                        <!-- LOGO -->
+                        <div class="navbar-brand-box">
+                            <a href="{{ url_for('index') }}" class="logo logo-dark">
+                                <span class="logo-sm">
+                                    <img src="{{ url_for('static', filename='picture/logo-sm.svg') }}" alt="" height="24">
+                                </span>
+                                <span class="logo-lg">
+                                    <img src="{{ url_for('static', filename='picture/logo-sm.svg') }}" alt="" height="24"> <span class="logo-txt">WebSSH</span>
+                                </span>
+                            </a>
+
+                            <a href="{{ url_for('index') }}" class="logo logo-light">
+                                <span class="logo-sm">
+                                    <img src="{{ url_for('static', filename='picture/logo-sm.svg') }}" alt="" height="24">
+                                </span>
+                                <span class="logo-lg">
+                                    <img src="{{ url_for('static', filename='picture/logo-sm.svg') }}" alt="" height="24"> <span class="logo-txt">WebSSH</span>
+                                </span>
+                            </a>
+                        </div>
+
+                        <button type="button" class="btn btn-sm px-3 font-size-16 header-item" id="vertical-menu-btn">
+                            <i class="fa fa-fw fa-bars"></i>
+                        </button>
+
+                        {% block topbar_left %}{% endblock %}
+                    </div>
+
+                    <div class="d-flex">
+
+                        <div class="dropdown d-none d-sm-inline-block">
+                            <button type="button" class="btn header-item" id="mode-setting-btn" title="切换明暗模式">
+                                <i class="mdi mdi-moon-outline font-size-16 layout-mode-dark"></i>
+                                <i class="mdi mdi-white-balance-sunny font-size-16 layout-mode-light"></i>
+                            </button>
+                        </div>
+
+                        <div class="dropdown d-none d-sm-inline-block">
+                            <button type="button" class="btn header-item right-bar-toggle me-2" title="主题设置">
+                                <i class="mdi mdi-tune font-size-16"></i>
+                            </button>
+                        </div>
+
+                        <div class="dropdown d-inline-block">
+                            <button type="button" class="btn header-item topbar-light bg-light-subtle border-start border-end" id="page-header-user-dropdown" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                                <img class="rounded-circle header-profile-user" src="{{ url_for('static', filename='picture/avatar-1.jpg') }}" alt="Header Avatar">
+                                <span class="d-none d-xl-inline-block ms-1 fw-medium">{{ username }}</span>
+                                <i class="mdi mdi-chevron-down d-none d-xl-inline-block"></i>
+                            </button>
+                            <div class="dropdown-menu dropdown-menu-end">
+                                <!-- item-->
+                                <a class="dropdown-item" href="javascript:void(0);" onclick="wsOpenPwd()"><i class="mdi mdi-key-outline font-size-16 align-middle me-1"></i> 修改密码</a>
+                                <div class="dropdown-divider"></div>
+                                <a class="dropdown-item" href="{{ url_for('logout') }}"><i class="mdi mdi-logout font-size-16 align-middle me-1"></i> 退出登录</a>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </header>
+
+            <!-- ========== Left Sidebar Start ========== -->
+            <div class="vertical-menu">
+
+                <div data-simplebar class="h-100">
+
+                    <!--- Sidemenu -->
+                    <div id="sidebar-menu">
+                        <!-- Left Menu Start -->
+                        <ul class="metismenu list-unstyled" id="side-menu">
+                            {% block menu %}{% endblock %}
+                        </ul>
+                    </div>
+                    <!-- Sidebar -->
+                </div>
+            </div>
+            <!-- Left Sidebar End -->
+
+            <!-- ============================================================== -->
+            <!-- Start right Content here -->
+            <!-- ============================================================== -->
+            <div class="main-content">
+
+                <div class="page-content">
+                    <div class="container-fluid">
+                        {% block content %}{% endblock %}
+                    </div> <!-- container-fluid -->
+                </div>
+                <!-- End Page-content -->
+
+                {% block footer %}
+                <footer class="footer">
+                    <div class="container-fluid">
+                        <div class="row">
+                            <div class="col-sm-6">
+                                WebSSH 管理平台 · 统一管理多台 Linux 服务器
+                            </div>
+                            <div class="col-sm-6">
+                                <div class="text-sm-end d-none d-sm-block">
+                                    当前账户：{{ username }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </footer>
+                {% endblock %}
+            </div>
+            <!-- end main content-->
+
+        </div>
+        <!-- END layout-wrapper -->
+
+        <!-- Right Sidebar -->
+        <div class="right-bar">
+            <div data-simplebar class="h-100">
+                <div class="rightbar-title d-flex align-items-center p-3">
+
+                    <h5 class="m-0 me-2">主题设置</h5>
+
+                    <a href="javascript:void(0);" class="right-bar-toggle ms-auto">
+                        <i class="mdi mdi-close noti-icon"></i>
+                    </a>
+                </div>
+
+                <!-- Settings -->
+                <hr class="m-0">
+
+                <div class="p-4">
+                    <h6 class="mb-3">布局</h6>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout" id="layout-vertical" value="vertical" checked disabled>
+                        <label class="form-check-label" for="layout-vertical">垂直</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout" id="layout-horizontal" value="horizontal" disabled>
+                        <label class="form-check-label" for="layout-horizontal">水平</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2">布局模式</h6>
+
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-mode" id="layout-mode-light" value="light">
+                        <label class="form-check-label" for="layout-mode-light">浅色</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-mode" id="layout-mode-dark" value="dark">
+                        <label class="form-check-label" for="layout-mode-dark">深色</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2">布局宽度</h6>
+
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-width" id="layout-width-fuild" value="fuild" onchange="document.body.setAttribute('data-layout-size', 'fluid')">
+                        <label class="form-check-label" for="layout-width-fuild">流式</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-width" id="layout-width-boxed" value="boxed" onchange="document.body.setAttribute('data-layout-size', 'boxed')">
+                        <label class="form-check-label" for="layout-width-boxed">盒式</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2">布局位置</h6>
+
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-position" id="layout-position-fixed" value="fixed" onchange="document.body.setAttribute('data-layout-scrollable', 'false')">
+                        <label class="form-check-label" for="layout-position-fixed">固定</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-position" id="layout-position-scrollable" value="scrollable" onchange="document.body.setAttribute('data-layout-scrollable', 'true')">
+                        <label class="form-check-label" for="layout-position-scrollable">可滚动</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2">顶栏颜色</h6>
+
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="topbar-color" id="topbar-color-light" value="light" onchange="document.body.setAttribute('data-topbar', 'light')">
+                        <label class="form-check-label" for="topbar-color-light">浅色</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="topbar-color" id="topbar-color-dark" value="dark" onchange="document.body.setAttribute('data-topbar', 'dark')">
+                        <label class="form-check-label" for="topbar-color-dark">深色</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2 sidebar-setting">侧边栏大小</h6>
+
+                    <div class="form-check sidebar-setting">
+                        <input class="form-check-input" type="radio" name="sidebar-size" id="sidebar-size-default" value="default" onchange="document.body.setAttribute('data-sidebar-size', 'lg')">
+                        <label class="form-check-label" for="sidebar-size-default">默认</label>
+                    </div>
+                    <div class="form-check sidebar-setting">
+                        <input class="form-check-input" type="radio" name="sidebar-size" id="sidebar-size-compact" value="compact" onchange="document.body.setAttribute('data-sidebar-size', 'md')">
+                        <label class="form-check-label" for="sidebar-size-compact">紧凑</label>
+                    </div>
+                    <div class="form-check sidebar-setting">
+                        <input class="form-check-input" type="radio" name="sidebar-size" id="sidebar-size-small" value="small" onchange="document.body.setAttribute('data-sidebar-size', 'sm')">
+                        <label class="form-check-label" for="sidebar-size-small">图标</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2 sidebar-setting">侧边栏颜色</h6>
+
+                    <div class="form-check sidebar-setting">
+                        <input class="form-check-input" type="radio" name="sidebar-color" id="sidebar-color-light" value="light" onchange="document.body.setAttribute('data-sidebar', 'light')">
+                        <label class="form-check-label" for="sidebar-color-light">浅色</label>
+                    </div>
+                    <div class="form-check sidebar-setting">
+                        <input class="form-check-input" type="radio" name="sidebar-color" id="sidebar-color-dark" value="dark" onchange="document.body.setAttribute('data-sidebar', 'dark')">
+                        <label class="form-check-label" for="sidebar-color-dark">深色</label>
+                    </div>
+                    <div class="form-check sidebar-setting">
+                        <input class="form-check-input" type="radio" name="sidebar-color" id="sidebar-color-brand" value="brand" onchange="document.body.setAttribute('data-sidebar', 'brand')">
+                        <label class="form-check-label" for="sidebar-color-brand">品牌色</label>
+                    </div>
+
+                    <h6 class="mt-4 mb-3 pt-2">方向</h6>
+
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-direction" id="layout-direction-ltr" value="ltr" checked disabled>
+                        <label class="form-check-label" for="layout-direction-ltr">LTR</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="layout-direction" id="layout-direction-rtl" value="rtl" disabled>
+                        <label class="form-check-label" for="layout-direction-rtl">RTL</label>
+                    </div>
+
+                </div>
+
+            </div> <!-- end slimscroll-menu-->
+        </div>
+        <!-- /Right-bar -->
+
+        <!-- Right bar overlay-->
+        <div class="rightbar-overlay"></div>
+
+        <!-- 修改管理员密码 -->
+        <div class="modal fade" id="wsPwdModal" tabindex="-1" aria-labelledby="wsPwdModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="wsPwdModalLabel">修改管理员密码</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="wsPwdOld">原密码</label>
+                            <input type="password" class="form-control" id="wsPwdOld" placeholder="请输入原密码">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="wsPwdNew">新密码</label>
+                            <input type="password" class="form-control" id="wsPwdNew" placeholder="至少 6 位">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+                        <button type="button" class="btn btn-primary" onclick="wsSavePwd()">确认修改</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 全局 Toast 容器 -->
+        <div class="toast-container position-fixed top-0 end-0 p-3" id="wsToastArea" style="z-index: 1200;"></div>
+
+        <!-- JAVASCRIPT -->
+        <script src="{{ url_for('static', filename='js/jquery.min.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/metisMenu.min.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/simplebar.min.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/waves.min.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/feather.min.js') }}"></script>
+        <!-- pace js -->
+        <script src="{{ url_for('static', filename='js/pace.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+
+        <script>
+        /* Minia 的 app.js 在窗口宽度 1024~1366px 时会自动把侧边栏折叠为纯图标模式；
+           控制台菜单项较多，这里默认保留文字标签，用户仍可在右侧「主题设置」中自行切换。 */
+        (function () {
+            if (document.body.getAttribute('data-sidebar-size') === 'sm') {
+                document.body.setAttribute('data-sidebar-size', 'lg');
+                var def = document.getElementById('sidebar-size-default');
+                if (def) def.checked = true;
+            }
+        })();
+
+        /* ---------------- 全局工具：转义 / Toast / 修改密码 ---------------- */
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        }
+
+        function toast(msg, ok = true) {
+            const area = document.getElementById('wsToastArea');
+            const el = document.createElement('div');
+            el.className = 'toast align-items-center text-white border-0 bg-' + (ok ? 'success' : 'danger');
+            el.setAttribute('role', 'alert');
+            el.setAttribute('aria-live', 'assertive');
+            el.setAttribute('aria-atomic', 'true');
+            el.innerHTML = '<div class="d-flex">' +
+                '<div class="toast-body">' + esc(msg) + '</div>' +
+                '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>' +
+                '</div>';
+            area.appendChild(el);
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+            new bootstrap.Toast(el, {delay: 3500}).show();
+        }
+
+        let wsPwdModal = null;
+        function wsOpenPwd() {
+            document.getElementById('wsPwdOld').value = '';
+            document.getElementById('wsPwdNew').value = '';
+            wsPwdModal = wsPwdModal || new bootstrap.Modal(document.getElementById('wsPwdModal'));
+            wsPwdModal.show();
+        }
+
+        async function wsSavePwd() {
+            const resp = await fetch('/api/password', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({old: document.getElementById('wsPwdOld').value,
+                                      new: document.getElementById('wsPwdNew').value}),
+            });
+            const data = await resp.json();
+            toast(data.msg, data.ok);
+            if (data.ok && wsPwdModal) wsPwdModal.hide();
+        }
+        </script>
+
+        {% block scripts %}{% endblock %}
+
+    </body>
+</html>

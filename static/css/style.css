@@ -1,0 +1,151 @@
+/* ==========================================================================
+   WebSSH 应用级补充样式
+   --------------------------------------------------------------------------
+   全局样式（preloader / bootstrap / icons / app.min.css）全部取自 moban7103
+   （Minia）模板并已复制到 static 目录，页面元素也统一使用 Minia 组件类名。
+   本文件只补充 Minia 未提供的部分：控制台满屏布局、xterm 终端画布、日志
+   视图、设备总览环形指标与自绘图表。颜色一律复用 Minia 的 --bs-* 变量，
+   以便顶栏「布局模式」切换深色时自动适配。
+   ========================================================================== */
+
+/* ---------------- 满屏控制台布局（terminal 页专用） ---------------- */
+/* 原生控件 / 滚动条随主题变色（当前 bootstrap.min.css 版本未声明 color-scheme） */
+body[data-bs-theme="light"] { color-scheme: light; }
+body[data-bs-theme="dark"] { color-scheme: dark; }
+
+body.ws-fullheight { overflow: hidden; height: 100vh; }
+body.ws-fullheight #layout-wrapper { height: 100vh; overflow: hidden; }
+body.ws-fullheight .main-content {
+  height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+}
+body.ws-fullheight .page-content {
+  flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden;
+  padding-top: calc(70px + 10px); padding-bottom: 12px;
+}
+body.ws-fullheight .page-content > .container-fluid {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+}
+body.ws-fullheight .page-title-box { padding-bottom: 10px; }
+body.ws-fullheight .page-title-row { flex: 0 0 auto; }
+
+/* ---------------- 面板切换（由侧边栏菜单驱动） ---------------- */
+.ws-panes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ws-pane { display: none; flex: 1 1 auto; min-height: 0; gap: 14px; }
+.ws-pane.active { display: flex; flex-direction: column; overflow: hidden; }
+#pane-overview.active, #pane-net.active, #pane-fw.active, #pane-cron.active {
+  overflow-y: auto; overflow-x: hidden;
+}
+/* Minia 的 .card 自带 margin-bottom，面板内统一由 gap 控制间距 */
+.ws-pane .card { margin-bottom: 0; }
+.ws-pane > .row { flex: 0 0 auto; }
+/* 图表行：卡片直接使用确定高度。不能依赖 .ws-fill{height:100%} —— .row 是 flex-wrap 容器，
+   行内项目按内容定高，百分比会解析成内容高度，canvas/日志列表就会把卡片撑高并溢出到下方 TOP5 */
+.ws-pane > .ws-chart-row .ws-fill { height: clamp(360px, calc(100vh - 640px), 600px); }
+
+/* ---------------- 通用小工具 ---------------- */
+.ws-mono { font-family: Consolas, "Courier New", monospace; }
+.ws-gap { display: flex; flex-direction: column; gap: 14px; }
+.ws-cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.ws-fill { height: 100%; }
+.ws-fill > .card-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.ws-rate { font-family: Consolas, "Courier New", monospace; font-size: 12px; font-weight: 400; }
+
+/* ---------------- 设备总览：环形指标卡片 ---------------- */
+.ws-rings {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 14px;
+  flex: 0 0 auto;
+}
+@media (max-width: 1599px) { .ws-rings { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 575px)  { .ws-rings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ws-ring { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.ws-ring.ws-plain { justify-content: flex-start; }
+.ws-ring .ws-k { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.ws-ring .ws-v {
+  font-size: 17px; font-weight: 700; color: var(--bs-emphasis-color);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws-ring .ws-sub {
+  font-size: 12px; color: var(--bs-secondary-color); margin-top: 6px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws-ring .ws-rg { position: relative; width: 86px; height: 86px; flex-shrink: 0; }
+.ws-ring .ws-rg .pct {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 19px; font-weight: 700;
+}
+.ws-ring .ws-rg .pct i { font-style: normal; font-size: 12px; margin-left: 1px; }
+/* 指标卡 / 服务器卡：轻微悬浮反馈 */
+.ws-rings > .card, .card.ws-hover { transition: box-shadow .2s, transform .2s; }
+.ws-rings > .card:hover, .card.ws-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(49, 53, 51, .1);
+}
+
+/* ---------------- 设备总览：图表卡 ---------------- */
+.ws-ifsel { width: 132px; }
+.ws-chart-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#ovChart { width: 100%; flex: 1 1 auto; min-height: 120px; display: block; }
+/* 路径输入组：Bootstrap 的 .input-group 默认 width:100%，会把「上一级」按钮挤到上一行 */
+.ws-pathbar { width: auto; }
+
+/* SSH 登录日志（总览右栏 / 防火墙右栏） */
+.ws-sshlist { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.ws-ssh-row {
+  display: flex; gap: 8px; align-items: center; padding: 6px 20px;
+  font-size: 12px; border-bottom: 1px solid var(--bs-border-color);
+}
+.ws-ssh-row .t { flex-shrink: 0; font-family: Consolas, "Courier New", monospace; color: var(--bs-secondary-color); }
+.ws-ssh-row .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-scroll-list { max-height: 560px; overflow-y: auto; border-top: 1px solid var(--bs-border-color); }
+
+/* ---------------- SSH 终端 ---------------- */
+.ws-term-card { flex: 1 1 auto; min-height: 0; }
+.ws-term-card > .card-body { flex: 1 1 auto; min-height: 0; padding: 0; position: relative; }
+#terminal-wrap { position: absolute; inset: 0; background: #212529; overflow: hidden; }
+#terminal { position: absolute; inset: 0; padding: 6px 4px; overflow: hidden; }
+
+/* ---------------- 文件管理 ---------------- */
+.ws-dropzone { border: 1px dashed var(--bs-border-color) !important; transition: all .15s; }
+.ws-dropzone.drag {
+  border-color: var(--bs-primary) !important;
+  background-color: rgba(81, 86, 190, .08);
+}
+.ws-filelist-card { flex: 1 1 auto; min-height: 0; }
+.ws-filelist-card > .card-body {
+  flex: 1 1 auto; min-height: 0; padding: 0; display: flex; flex-direction: column;
+}
+.ws-filelist { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.ws-filelist thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--bs-secondary-bg);
+}
+.ws-fname { cursor: pointer; }
+.ws-fname:hover { text-decoration: underline; }
+.ws-ops { display: flex; gap: 4px; flex-wrap: wrap; opacity: 0; transition: opacity .12s; }
+tr:hover .ws-ops { opacity: 1; }
+.ws-progress { height: 6px; }
+
+/* ---------------- 日志查看 / 原始输出 ---------------- */
+.ws-logview {
+  flex: 1 1 auto; min-height: 0; margin: 0; overflow: auto;
+  background: #212529; color: #e9e9ef;
+  font-family: Consolas, "Courier New", monospace; font-size: 12.5px; line-height: 1.55;
+  padding: 14px 16px; white-space: pre-wrap; word-break: break-all;
+  border-radius: var(--bs-border-radius);
+}
+.ws-logview.ws-logmodal { flex: none; max-height: 62vh; }
+.ws-fvpre {
+  margin: 0; max-height: 68vh; overflow: auto; padding: 14px 16px;
+  background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius);
+  font-family: Consolas, "Courier New", monospace; font-size: 13px; line-height: 1.6;
+  white-space: pre;
+}
+.ws-raw {
+  margin: 0; padding: 14px 20px; max-height: 320px; overflow: auto;
+  background: var(--bs-tertiary-bg); border-top: 1px solid var(--bs-border-color);
+  font-family: Consolas, "Courier New", monospace; font-size: 12px; white-space: pre-wrap;
+}
+
+/* ---------------- 服务器列表卡片 ---------------- */
+.ws-remark { min-height: 20px; }

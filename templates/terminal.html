@@ -1,0 +1,622 @@
+{% extends "base.html" %}
+
+{% block title %}{{ server.name }} - WebSSH 控制台{% endblock %}
+
+{% block body_class %}ws-fullheight{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css">
+{% endblock %}
+
+{% block topbar_left %}
+<div class="d-none d-lg-flex align-items-center ms-3">
+    <i class="mdi mdi-server-network text-muted font-size-16 me-2"></i>
+    <span class="fw-medium font-size-14">{{ server.name }}</span>
+    <span class="ws-mono text-muted font-size-12 ms-2">{{ server.username }}@{{ server.host }}:{{ server.port }}</span>
+</div>
+{% endblock %}
+
+{% block menu %}
+<li class="menu-title">管理</li>
+
+<li>
+    <a href="{{ url_for('index') }}">
+        <i class="mdi mdi-server-network"></i>
+        <span>服务器列表</span>
+    </a>
+</li>
+
+<li class="menu-title">当前服务器</li>
+
+<li class="mm-active">
+    <a href="javascript: void(0);" class="ws-tab active" data-tab="overview">
+        <i class="mdi mdi-view-dashboard"></i>
+        <span>设备总览</span>
+    </a>
+</li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="term">
+        <i class="mdi mdi-console-line"></i>
+        <span>SSH 终端</span>
+    </a>
+</li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="files">
+        <i class="mdi mdi-folder-outline"></i>
+        <span>文件管理</span>
+    </a>
+</li>
+
+<li class="menu-title">系统</li>
+
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="net">
+        <i class="mdi mdi-lan"></i>
+        <span>网络信息</span>
+    </a>
+</li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="fw">
+        <i class="mdi mdi-shield-outline"></i>
+        <span>防火墙</span>
+    </a>
+</li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="logs">
+        <i class="mdi mdi-text-box-outline"></i>
+        <span>日志查看</span>
+    </a>
+</li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="cron">
+        <i class="mdi mdi-calendar-clock"></i>
+        <span>计划任务</span>
+    </a>
+</li>
+{% endblock %}
+
+{% block content %}
+<!-- start page title -->
+<div class="row page-title-row">
+    <div class="col-12">
+        <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+            <h4 class="mb-sm-0 font-size-18" id="wsPageTitle">设备总览</h4>
+
+            <div class="page-title-right">
+                <ol class="breadcrumb m-0">
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">服务器列表</a></li>
+                    <li class="breadcrumb-item">{{ server.name }}</li>
+                    <li class="breadcrumb-item active" id="wsCrumbCur">设备总览</li>
+                </ol>
+            </div>
+
+        </div>
+    </div>
+</div>
+<!-- end page title -->
+
+<div class="ws-panes">
+
+    <!-- ============ 设备总览 ============ -->
+    <div class="ws-pane active" id="pane-overview">
+        <div class="ws-rings" id="ovRings"></div>
+
+        <div class="row g-3 ws-chart-row">
+            <div class="col-xxl-8">
+                <div class="card ws-fill">
+                    <div class="card-header align-items-center d-flex flex-wrap gap-3">
+                        <div class="d-flex align-items-center gap-3 flex-grow-1">
+                            <span class="ws-rate d-none" id="ovLoadNow"></span>
+                            <div class="d-flex align-items-center gap-2" id="ovIfSelWrap">
+                                <label class="form-label mb-0 font-size-12 text-muted" for="ovIfSel">网卡</label>
+                                <select class="form-select form-select-sm ws-ifsel" id="ovIfSel" onchange="renderChips();drawOvChart()"></select>
+                            </div>
+                        </div>
+                        <div class="flex-shrink-0">
+                            <ul class="nav justify-content-end nav-tabs-custom rounded card-header-tabs" id="ovChartTabs" role="tablist">
+                                <li class="nav-item">
+                                    <a class="nav-link active" href="javascript: void(0);" id="tabNet" onclick="ovChartTab('net')">流量</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" href="javascript: void(0);" id="tabIo" onclick="ovChartTab('io')">磁盘</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" href="javascript: void(0);" id="tabLoad" onclick="ovChartTab('load')">负载</a>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="card-body ws-chart-box">
+                        <div class="row g-2 mb-2 flex-shrink-0" id="ovChips"></div>
+                        <canvas id="ovChart" height="260"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xxl-4">
+                <div class="card ws-fill">
+                    <div class="card-header d-flex align-items-center">
+                        <h5 class="card-title mb-0 font-size-15">SSH 登录日志</h5>
+                        <span id="ovSshStat" class="ws-rate ms-auto"></span>
+                    </div>
+                    <div id="ovSshList" class="ws-sshlist"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-xl-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-fire text-danger me-1"></i>CPU 占用 TOP 5</h5>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" id="ovTopCpu">
+                            <thead>
+                                <tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>用户</th><th>命令</th><th style="width:70px">操作</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-memory text-primary me-1"></i>内存占用 TOP 5</h5>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" id="ovTopMem">
+                            <thead>
+                                <tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>用户</th><th>命令</th><th style="width:70px">操作</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ SSH 终端 ============ -->
+    <div class="ws-pane" id="pane-term">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center justify-content-between gap-3 flex-wrap">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge badge-soft-danger" id="wsDot">未连接</span>
+                    <span class="font-size-13 text-muted" id="wsText">未连接</span>
+                </div>
+                <div class="d-flex gap-1 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('top -c\\n')">top</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('df -h\\n')">df -h</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('free -m\\n')">free</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('ll\\n')">ll</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('\\x03')">Ctrl+C</button>
+                    <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="reconnect()">重连</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="term.reset();term.clear()">清屏</button>
+                </div>
+            </div>
+        </div>
+        <div class="card ws-term-card">
+            <div class="card-body">
+                <div id="terminal-wrap"><div id="terminal"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 文件管理 ============ -->
+    <div class="ws-pane" id="pane-files">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="cdUp()" title="上一级">
+                    <i class="mdi mdi-arrow-up-bold-outline"></i>
+                </button>
+                <div class="input-group input-group-sm flex-grow-1 ws-pathbar" style="min-width:280px">
+                    <input type="text" class="form-control ws-mono" id="curPath" value="/root" onkeydown="if(event.key==='Enter')loadFiles()">
+                    <button class="btn btn-light waves-effect" type="button" onclick="loadFiles()">转到</button>
+                    <button class="btn btn-light waves-effect" type="button" onclick="mkdirDlg()">新建目录</button>
+                    <button class="btn btn-light waves-effect" type="button" onclick="refreshFiles()"><i class="mdi mdi-refresh"></i> 刷新</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-body py-2">
+                <div class="ws-dropzone rounded p-2 d-flex align-items-center gap-3 flex-wrap" id="dropZone">
+                    <span class="font-size-13 text-muted"><i class="mdi mdi-upload-outline me-1"></i>将文件拖拽到此处，或</span>
+                    <label class="btn btn-sm btn-light waves-effect mb-0">选择文件
+                        <input type="file" id="fileInput" multiple hidden>
+                    </label>
+                    <span class="font-size-12 text-muted flex-grow-1" id="uploadInfo"></span>
+                    <div class="progress ws-progress d-none" id="upBar" style="width:220px">
+                        <div class="progress-bar" role="progressbar" style="width:0" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card ws-filelist-card">
+            <div class="card-body">
+                <div class="ws-filelist">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:38%">名称</th>
+                                <th style="width:11%">大小</th>
+                                <th style="width:16%">修改时间</th>
+                                <th style="width:12%">权限</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fileTbody">
+                            <tr><td colspan="5" class="text-center text-muted py-4">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 网络信息 ============ -->
+    <div class="ws-pane" id="pane-net">
+        <div class="card">
+            <div class="card-header align-items-center d-flex">
+                <h5 class="card-title mb-0 font-size-15 flex-grow-1">网络信息</h5>
+                <div class="flex-shrink-0">
+                    <ul class="nav justify-content-end nav-tabs-custom rounded card-header-tabs" role="tablist">
+                        <li class="nav-item">
+                            <a class="nav-link active" data-bs-toggle="tab" href="#netTabCfg" role="tab">网络设置</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-bs-toggle="tab" href="#netTabPorts" role="tab">监听端口</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="tab-content">
+                <!-- Tab 1：网络设置 + 网络接口 -->
+                <div class="tab-pane active" id="netTabCfg" role="tabpanel">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="card-title mb-0 font-size-15">网络设置</h5>
+                            <span class="badge badge-soft-secondary ms-auto" id="ncMgr">检测中</span>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncHost">主机名</label>
+                                    <input type="text" class="form-control" id="ncHost">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncIf">配置网卡</label>
+                                    <select class="form-select" id="ncIf"></select>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncPrefix">前缀长度</label>
+                                    <input type="number" class="form-control" id="ncPrefix" value="24" min="1" max="128">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncAddr">IP 地址（留空表示 DHCP）</label>
+                                    <input type="text" class="form-control ws-mono" id="ncAddr" placeholder="192.168.110.212">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncGw">网关</label>
+                                    <input type="text" class="form-control ws-mono" id="ncGw" placeholder="192.168.110.1">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncDns">DNS（逗号分隔）</label>
+                                    <input type="text" class="form-control ws-mono" id="ncDns" placeholder="223.5.5.5, 114.114.114.114">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button type="button" class="btn btn-primary btn-sm waves-effect waves-light" onclick="ncApply()">保存并应用</button>
+                            <span class="font-size-12 text-muted">应用网络配置可能短暂中断 SSH 连接；系统会先自动备份原配置（bak-webssh-时间戳）</span>
+                        </div>
+                        <div class="mt-3">
+                            <button class="btn btn-sm btn-light waves-effect" type="button" data-bs-toggle="collapse" data-bs-target="#ncRawBox" aria-expanded="false">
+                                <i class="mdi mdi-file-document-outline me-1"></i>当前配置文件
+                            </button>
+                            <div class="collapse mt-2" id="ncRawBox">
+                                <pre class="ws-raw border rounded" id="ncRaw"></pre>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card-body border-top">
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="card-title mb-0 font-size-15">网络接口</h5>
+                            <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="loadNetwork(true)">
+                                <i class="mdi mdi-refresh me-1"></i>刷新
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" id="tblIf">
+                                <thead>
+                                    <tr><th>接口</th><th>状态</th><th>MTU</th><th>MAC</th><th>地址</th><th>↓ 累计接收</th><th>↑ 累计发送</th></tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2：监听端口 -->
+                <div class="tab-pane" id="netTabPorts" role="tabpanel">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="card-title mb-0 font-size-15">监听端口</h5>
+                            <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="loadNetwork(true)">
+                                <i class="mdi mdi-refresh me-1"></i>刷新
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" id="tblPorts">
+                                <thead><tr><th>协议</th><th>状态</th><th>本地地址</th><th>进程</th></tr></thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 防火墙 ============ -->
+    <div class="ws-pane" id="pane-fw">
+        <div class="row g-3">
+            <div class="col-xxl-7">
+                <div class="d-flex flex-column gap-3">
+                    <div class="card">
+                        <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                            <h5 class="card-title mb-0 font-size-15">防火墙</h5>
+                            <span class="badge badge-soft-secondary" id="fwType">检测中</span>
+                            <span class="badge badge-soft-secondary" id="fwState">-</span>
+                            <div class="ms-auto d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-light waves-effect" id="fwToggle" onclick="fwToggle()">启用/停用</button>
+                                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadFirewall(true)"><i class="mdi mdi-refresh"></i> 刷新</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header"><h5 class="card-title mb-0 font-size-15">添加规则</h5></div>
+                        <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                            <input type="text" class="form-control form-control-sm ws-mono" id="fwPort" placeholder="端口，如 8080 或 8000:8010" style="width:230px">
+                            <select class="form-select form-select-sm" id="fwProto" style="width:92px">
+                                <option>tcp</option><option>udp</option>
+                            </select>
+                            <select class="form-select form-select-sm" id="fwAct" style="width:132px">
+                                <option value="allow">允许 ALLOW</option><option value="deny">拒绝 DENY</option>
+                            </select>
+                            <button type="button" class="btn btn-primary btn-sm waves-effect waves-light" onclick="fwAdd()">添加规则</button>
+                            <span class="font-size-12 text-muted" id="fwNote"></span>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header"><h5 class="card-title mb-0 font-size-15">现有规则</h5></div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" id="tblFw">
+                                <thead><tr><th>#</th><th>端口/对象</th><th>协议</th><th>动作</th><th>方向</th><th></th></tr></thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header d-flex align-items-center">
+                            <h5 class="card-title mb-0 font-size-15">原始输出</h5>
+                            <button class="btn btn-sm btn-light waves-effect ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#fwRawBox" aria-expanded="false">展开/收起</button>
+                        </div>
+                        <div class="collapse" id="fwRawBox">
+                            <pre class="ws-raw" id="fwRaw"></pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xxl-5">
+                <div class="card">
+                    <div class="card-header d-flex align-items-center gap-2">
+                        <h5 class="card-title mb-0 font-size-15">SSH 登录日志</h5>
+                        <span class="badge badge-soft-secondary ws-mono ms-auto" id="sshLogSrc">-</span>
+                        <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadSshLog()"><i class="mdi mdi-refresh"></i> 刷新</button>
+                    </div>
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap" id="sshLogStats"></div>
+                    <div class="px-3 pb-2 d-flex flex-column gap-1 font-size-13" id="sshLogTop"></div>
+                    <!-- 已屏蔽 IP（压缩为一行芯片，含解除按钮；无屏蔽时为空） -->
+                    <div class="px-3 pb-2 d-flex flex-wrap gap-2 align-items-center font-size-13" id="banList"></div>
+                    <div class="ws-scroll-list" id="sshLogList"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 日志查看 ============ -->
+    <div class="ws-pane" id="pane-logs">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <select class="form-select form-select-sm" id="logPick" style="width:280px" onchange="document.getElementById('logPath').value=this.value;loadLogs()"></select>
+                <input type="text" class="form-control form-control-sm ws-mono" id="logPath" style="flex:1 1 220px;min-width:220px" placeholder="/var/log/syslog" onkeydown="if(event.key==='Enter')loadLogs()">
+                <select class="form-select form-select-sm" id="logLines" style="width:92px" onchange="loadLogs()">
+                    <option>100</option><option selected>200</option><option>500</option><option>1000</option>
+                </select>
+                <input type="text" class="form-control form-control-sm" id="logFilter" style="width:150px" placeholder="关键字过滤" oninput="renderLog()">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="logAuto" onchange="logAutoToggle()">
+                    <label class="form-check-label font-size-12 text-muted" for="logAuto">自动刷新</label>
+                </div>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadLogs()"><i class="mdi mdi-refresh"></i> 刷新</button>
+            </div>
+        </div>
+        <pre class="ws-logview" id="logView">(请选择日志)</pre>
+    </div>
+
+    <!-- ============ 计划任务 ============ -->
+    <div class="ws-pane" id="pane-cron">
+        <div class="card">
+            <div class="card-header d-flex align-items-center gap-2">
+                <h5 class="card-title mb-0 font-size-15">计划任务</h5>
+                <div class="ms-auto d-flex gap-1">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadCrons()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" onclick="openCronForm()"><i class="mdi mdi-plus me-1"></i>添加任务</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0" id="tblCron">
+                    <thead>
+                        <tr><th>任务名称</th><th>类型</th><th>执行周期</th><th>状态</th><th>上次执行</th><th style="width:250px">操作</th></tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block footer %}{% endblock %}
+
+{% block scripts %}
+<!-- 文件预览 / 在线编辑 -->
+<div class="modal fade" id="fileViewer" tabindex="-1" aria-labelledby="fvName" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title ws-mono font-size-14 text-truncate" id="fvName"></h5>
+                <div class="d-flex gap-1 ms-auto">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" id="fvEditBtn" onclick="toggleEdit()">
+                        <i class="mdi mdi-pencil-outline me-1"></i>编辑
+                    </button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="downloadCurrent()">
+                        <i class="mdi mdi-download me-1"></i>下载
+                    </button>
+                </div>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre class="ws-fvpre mb-0" id="fvContent"></pre>
+                <textarea class="form-control ws-mono d-none" id="fvEditor" rows="24" spellcheck="false"></textarea>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 计划任务表单 -->
+<div class="modal fade" id="cronModal" tabindex="-1" aria-labelledby="cronTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cronTitle">添加计划任务</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="cType">任务类型 <span class="text-danger">*</span></label>
+                            <select class="form-select" id="cType" onchange="cronTypeChange()">
+                                <option value="shell">Shell 脚本</option>
+                                <option value="get">访问 URL（GET）</option>
+                                <option value="post">访问 URL（POST）</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="cName">任务名称 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="cName" placeholder="如：每日备份">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="cKind">执行周期 <span class="text-danger">*</span></label>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <select class="form-select form-select-sm" id="cKind" style="width:120px" onchange="cronKindChange()">
+                            <option value="min">每 N 分钟</option>
+                            <option value="hour">每 N 小时</option>
+                            <option value="daily" selected>每天</option>
+                            <option value="weekly">每周</option>
+                            <option value="monthly">每月</option>
+                        </select>
+                        <input type="number" class="form-control form-control-sm" id="cEvery" style="width:80px" value="5" min="1" oninput="cronKindChange()">
+                        <select class="form-select form-select-sm" id="cWeek" style="width:100px" onchange="cronKindChange()">
+                            <option value="1">周一</option><option value="2">周二</option><option value="3">周三</option>
+                            <option value="4">周四</option><option value="5">周五</option><option value="6">周六</option>
+                            <option value="0">周日</option>
+                        </select>
+                        <input type="number" class="form-control form-control-sm" id="cMonthday" style="width:80px" value="1" min="1" max="31" oninput="cronKindChange()">
+                        <input type="number" class="form-control form-control-sm" id="cHour" style="width:80px" value="1" min="0" max="23" oninput="cronKindChange()">
+                        <span class="font-size-12 text-muted">时</span>
+                        <input type="number" class="form-control form-control-sm" id="cMin" style="width:80px" value="30" min="0" max="59" oninput="cronKindChange()">
+                        <span class="font-size-12 text-muted">分</span>
+                    </div>
+                    <div class="form-text" id="cDesc"></div>
+                </div>
+
+                <div class="mb-3" id="fContent">
+                    <label class="form-label" for="cContent">脚本内容 <span class="text-danger">*</span></label>
+                    <textarea class="form-control ws-mono" id="cContent" rows="8" placeholder="#!/bin/bash 内容，如：echo hello"></textarea>
+                    <div class="form-text">温馨提示：为保证服务器安全，请避免 shutdown、init 0、mkfs 等危险命令</div>
+                </div>
+                <div class="mb-3 d-none" id="fUrl">
+                    <label class="form-label" for="cUrl">URL <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control ws-mono" id="cUrl" placeholder="https://example.com/hook">
+                </div>
+                <div class="mb-3 d-none" id="fPost">
+                    <label class="form-label" for="cPostData">POST 数据</label>
+                    <textarea class="form-control ws-mono" id="cPostData" rows="3" placeholder="key=value&k2=v2"></textarea>
+                </div>
+
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cEnabled" checked>
+                    <label class="form-check-label" for="cEnabled">启用任务</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" onclick="closeCronForm()">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveCron()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 任务日志 / 执行输出 -->
+<div class="modal fade" id="cronLogModal" tabindex="-1" aria-labelledby="cronLogTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cronLogTitle">任务日志</h5>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto me-2" onclick="loadCronLog()">
+                    <i class="mdi mdi-refresh me-1"></i>刷新
+                </button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre class="ws-logview ws-logmodal" id="cronLogView"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+<script>
+window.WS_SID = {{ server.id }};
+window.WS_ADDR = '{{ server.username }}@{{ server.host }}:{{ server.port }}';
+</script>
+<script src="{{ url_for('static', filename='js/webssh-console.js') }}?v=20261205e"></script>
+{% endblock %}
