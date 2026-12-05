@@ -1211,6 +1211,30 @@ def api_service_action(sid):
         return jsonify({'ok': False, 'msg': str(e)})
 
 
+@app.route('/api/servers/<int:sid>/services/unit')
+@login_required
+def api_service_unit(sid):
+    try:
+        return jsonify({'ok': True, **ssh_manager.get_service_unit(sid, request.args.get('name', ''))})
+    except Exception as e:
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/services/unit', methods=['POST'])
+@login_required
+def api_service_unit_save(sid):
+    d = request.get_json(silent=True) or {}
+    name = d.get('name', '')
+    _audit('服务编辑', sid, f'{"新增" if d.get("is_new") else "修改"}单元 {name}')
+    try:
+        r = ssh_manager.save_service_unit(sid, name, d.get('content', ''),
+                                          bool(d.get('enable')), bool(d.get('restart')),
+                                          bool(d.get('is_new')))
+        return jsonify({'ok': True, 'msg': f'已保存 {r["name"]}', **r})
+    except Exception as e:
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
 # ---------------- Docker ----------------
 
 @app.route('/api/servers/<int:sid>/docker')

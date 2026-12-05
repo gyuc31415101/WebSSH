@@ -1,0 +1,83 @@
+<!-- 服务单元表单（添加/编辑），添加用表单字段生成单元，编辑直接修改单元源文件 -->
+<div class="modal fade" id="svcModal" tabindex="-1" aria-labelledby="svcTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="svcTitle">添加服务</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="svName">服务名称 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control ws-mono" id="svName" placeholder="如：myapp（自动追加 .service）">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3" id="svDescWrap">
+                            <label class="form-label" for="svDesc">服务描述</label>
+                            <input type="text" class="form-control" id="svDesc" placeholder="如：我的应用后台服务">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 添加模式：表单字段 -->
+                <div id="svcFormFields">
+                    <div class="mb-3">
+                        <label class="form-label" for="svExec">运行命令 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control ws-mono" id="svExec" placeholder="/usr/bin/python3 /opt/app/main.py">
+                        <div class="form-text">systemd 要求绝对路径；不同发行版命令路径可能不同（如 /bin 与 /usr/bin），请先在终端确认</div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="mb-3">
+                                <label class="form-label" for="svWorkdir">工作目录</label>
+                                <input type="text" class="form-control ws-mono" id="svWorkdir" placeholder="/opt/app">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="mb-3">
+                                <label class="form-label" for="svUser">运行用户</label>
+                                <input type="text" class="form-control ws-mono" id="svUser" placeholder="默认 root">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="mb-3">
+                                <label class="form-label" for="svRestart">重启策略</label>
+                                <select class="form-select" id="svRestart">
+                                    <option value="no">不自动重启</option>
+                                    <option value="on-failure" selected>失败时重启</option>
+                                    <option value="always">总是重启</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 编辑模式：单元源文件 -->
+                <div class="mb-3 d-none" id="svcRawWrap">
+                    <label class="form-label" for="svContent">单元文件内容 <span class="text-danger">*</span></label>
+                    <textarea class="form-control ws-mono" id="svContent" rows="12" spellcheck="false"></textarea>
+                    <div class="form-text" id="svcPathHint"></div>
+                </div>
+
+                <div class="d-flex gap-4 flex-wrap">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="svEnable" checked>
+                        <label class="form-check-label" for="svEnable">开机自启</label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="svNow" checked>
+                        <label class="form-check-label" for="svNow" id="svNowLabel">保存后立即启动</label>
+                    </div>
+                </div>
+                <div class="form-text mt-2">兼容 Debian/Ubuntu/CentOS/RHEL/Fedora/openSUSE 等 systemd 发行版，单元统一写入 /etc/systemd/system；非 systemd 系统（如 Alpine）暂不支持</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" onclick="closeSvcForm()">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveSvcUnit()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1153,12 +1153,23 @@ def list_services(server_id):
         server_id,
         'systemctl list-units --type=service --all --no-pager --plain --no-legend 2>/dev/null',
         timeout=25)
+    # 开机自启状态（enabled/disabled/static/masked...），用于前端自启/禁启按钮互斥
+    uf_out, _ = exec_command(
+        server_id,
+        'systemctl list-unit-files --type=service --no-pager --plain --no-legend 2>/dev/null',
+        timeout=25)
+    unit_state = {}
+    for line in uf_out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith('.service'):
+            unit_state[parts[0]] = parts[1]
     services = []
     for line in out.splitlines():
         parts = line.split(None, 4)
         if len(parts) >= 4 and parts[0].endswith('.service'):
             services.append({'name': parts[0], 'load': parts[1], 'active': parts[2],
-                             'sub': parts[3], 'desc': parts[4] if len(parts) > 4 else ''})
+                             'sub': parts[3], 'desc': parts[4] if len(parts) > 4 else '',
+                             'enabled': unit_state.get(parts[0], '')})
     return services
 
 
@@ -1172,6 +1183,74 @@ def service_action(server_id, name, action):
     if err.strip():
         raise IOError(err.strip()[:300])
     return out
+
+
+def _systemd_check(server_id):
+    """添加/编辑服务依赖 systemd；Alpine/OpenRC、旧 SysV 等非 systemd 系统给出明确提示"""
+    out, _ = exec_command(
+        server_id,
+        'command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system && echo OK',
+        timeout=10)
+    if 'OK' not in out:
+        raise IOError('当前系统未使用 systemd（如 Alpine/OpenRC），暂不支持添加/编辑服务')
+
+
+def _svc_norm_name(name):
+    if not re.match(r'^[a-zA-Z0-9@._\\-]+$', name or ''):
+        raise ValueError('服务名非法')
+    return name if name.endswith('.service') else name + '.service'
+
+
+def get_service_unit(server_id, name):
+    """读取服务单元文件与自启状态供编辑；不用 --value 以兼容旧版 systemd（如 CentOS 7）"""
+    import shlex
+    _systemd_check(server_id)
+    name = _svc_norm_name(name)
+    q = shlex.quote(name)
+    out, _ = exec_command(server_id, f'systemctl show -p FragmentPath -p UnitFileState {q}', timeout=15)
+    props = dict(l.split('=', 1) for l in out.splitlines() if '=' in l)
+    path = props.get('FragmentPath', '')
+    if not path:
+        raise ValueError(f'服务 {name} 不存在')
+    return {'name': name, 'path': path, 'content': read_file(server_id, path),
+            'enabled': props.get('UnitFileState', ''), 'vendor': not path.startswith('/etc/')}
+
+
+def save_service_unit(server_id, name, content, enable, restart, is_new):
+    """写入单元到 /etc/systemd/system（各发行版通用路径），daemon-reload 后按需自启/重启"""
+    import shlex
+    _systemd_check(server_id)
+    name = _svc_norm_name(name)
+    q = shlex.quote(name)
+    if '[Service]' not in content or 'ExecStart=' not in content:
+        raise ValueError('单元内容须包含 [Service] 段与 ExecStart=')
+    out, _ = exec_command(server_id, f'systemctl show -p FragmentPath {q}', timeout=15)
+    if is_new and 'FragmentPath=/' in out:
+        raise ValueError(f'服务 {name} 已存在，请改用编辑')
+    path = f'/etc/systemd/system/{name}'
+    # 覆盖前备份；发行版单元（/usr/lib 等）在 /etc 生成覆盖副本，等价 systemctl edit --full
+    exec_command(server_id, f'test -f {path} && cp -a {path} {path}.bak || true', timeout=15)
+    write_file(server_id, path, content if content.endswith('\n') else content + '\n')
+    # RHEL/Fedora 等 SELinux 环境需恢复安全上下文，其他发行版自动跳过
+    exec_command(server_id,
+                 f'chmod 644 {path}; command -v restorecon >/dev/null 2>&1 && restorecon -F {path} || true',
+                 timeout=15)
+    out, err = exec_command(server_id, 'systemctl daemon-reload; echo __RC=$?', timeout=30)
+    if '__RC=0' not in out:
+        raise IOError('daemon-reload 失败: ' + (err.strip()[:200] or out.strip()[:200]))
+    # enable/disable 的 symlink 提示会输出到 stderr，须以退出码判断成败
+    act = 'enable' if enable else 'disable'
+    out, _ = exec_command(server_id, f'systemctl {act} {q} 2>&1; echo __RC=$?', timeout=30)
+    if enable and '__RC=0' not in out:
+        raise IOError(f'单元已保存，但设置自启失败: {out.strip()[:200]}')
+    if restart:
+        out, _ = exec_command(server_id, f'systemctl restart {q} 2>&1; echo __RC=$?', timeout=60)
+        if '__RC=0' not in out:
+            raise IOError(f'单元已保存，但启动/重启失败: {out.strip()[:200]}')
+    else:
+        # 触发单元加载，让未启动的新服务也能立即出现在列表中
+        exec_command(server_id, f'systemctl show {q} >/dev/null 2>&1', timeout=15)
+    return {'name': name, 'path': path}
 
 
 # ---------------- Docker 管理 ----------------

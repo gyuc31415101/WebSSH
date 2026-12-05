@@ -9,6 +9,7 @@
                     <input class="form-check-input" type="checkbox" role="switch" id="svcRunningOnly" onchange="renderServices()">
                     <label class="form-check-label font-size-12 text-muted" for="svcRunningOnly">仅运行中</label>
                 </div>
+                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" onclick="openSvcForm()"><i class="mdi mdi-plus me-1"></i>添加服务</button>
                 <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadServices(true)"><i class="mdi mdi-refresh me-1"></i>刷新</button>
             </div>
         </div>
@@ -17,7 +18,7 @@
                 <div class="ws-filelist">
                     <table class="table table-sm table-hover align-middle mb-0" id="tblSvc">
                         <thead>
-                            <tr><th style="width:26%">服务</th><th style="width:9%">加载</th><th style="width:9%">活动</th><th style="width:9%">子状态</th><th>描述</th><th style="width:230px">操作</th></tr>
+                            <tr><th style="width:24%">服务</th><th style="width:8%">加载</th><th style="width:8%">活动</th><th style="width:8%">子状态</th><th>描述</th><th style="width:9%">开机启动</th><th style="width:230px">操作</th></tr>
                         </thead>
                         <tbody></tbody>
                     </table>

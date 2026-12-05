@@ -139,6 +139,7 @@
 <!-- 模态框跟随所属模块，但必须置于 .ws-panes 之外（非激活 pane 为 display:none） -->
 {% include "terminal/_files_modals.html" %}
 {% include "terminal/_cron_modals.html" %}
+{% include "terminal/_services_modals.html" %}
 {% include "terminal/_term_modals.html" %}
 {% include "terminal/_docker_modals.html" %}
 
@@ -154,6 +155,6 @@ window.WS_ADDR = '{{ server.username }}@{{ server.host }}:{{ server.port }}';
 <script src="{{ url_for('static', filename='js/console/files.js') }}?v=20261205s"></script>
 <script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261205s"></script>
 <script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261205s"></script>
-<script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261205s"></script>
+<script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261205y"></script>
 <script src="{{ url_for('static', filename='js/console/docker.js') }}?v=20261205s"></script>
 {% endblock %}
