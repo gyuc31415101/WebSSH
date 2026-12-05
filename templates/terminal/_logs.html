@@ -1,0 +1,19 @@
+    <!-- ============ 日志查看 ============ -->
+    <div class="ws-pane" id="pane-logs">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <select class="form-select form-select-sm" id="logPick" style="width:280px" onchange="document.getElementById('logPath').value=this.value;loadLogs()"></select>
+                <input type="text" class="form-control form-control-sm ws-mono" id="logPath" style="flex:1 1 220px;min-width:220px" placeholder="/var/log/syslog" onkeydown="if(event.key==='Enter')loadLogs()">
+                <select class="form-select form-select-sm" id="logLines" style="width:92px" onchange="loadLogs()">
+                    <option>100</option><option selected>200</option><option>500</option><option>1000</option>
+                </select>
+                <input type="text" class="form-control form-control-sm" id="logFilter" style="width:150px" placeholder="关键字过滤" oninput="renderLog()">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="logAuto" onchange="logAutoToggle()">
+                    <label class="form-check-label font-size-12 text-muted" for="logAuto">自动刷新</label>
+                </div>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadLogs()"><i class="mdi mdi-refresh"></i> 刷新</button>
+            </div>
+        </div>
+        <pre class="ws-logview" id="logView">(请选择日志)</pre>
+    </div>

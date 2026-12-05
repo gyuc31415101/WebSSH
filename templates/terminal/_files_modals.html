@@ -1,0 +1,121 @@
+<!-- 文件预览 / 在线编辑 -->
+<div class="modal fade" id="fileViewer" tabindex="-1" aria-labelledby="fvName" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title ws-mono font-size-14 text-truncate" id="fvName"></h5>
+                <div class="d-flex gap-1 ms-auto">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" id="fvEditBtn" onclick="toggleEdit()">
+                        <i class="mdi mdi-pencil-outline me-1"></i>编辑
+                    </button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="downloadCurrent()">
+                        <i class="mdi mdi-download me-1"></i>下载
+                    </button>
+                </div>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre class="ws-fvpre mb-0" id="fvContent"></pre>
+                <textarea class="form-control ws-mono d-none" id="fvEditor" rows="24" spellcheck="false"></textarea>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- 压缩打包 -->
+<div class="modal fade" id="compressModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cmTitle">压缩打包</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label" for="cmName">包名（不含扩展名）</label>
+                    <input type="text" class="form-control ws-mono" id="cmName" placeholder="archive_20250101">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="cmFmt">格式</label>
+                    <select class="form-select" id="cmFmt">
+                        <option value="tar">tar.gz</option>
+                        <option value="zip">zip（需服务器安装 zip）</option>
+                    </select>
+                </div>
+                <div class="form-text" id="cmInfo"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveCompress()">开始压缩</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 权限 / 属主编辑 -->
+<div class="modal fade" id="permModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">权限与属主</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="ws-mono font-size-13 text-muted text-break mb-3" id="pmPath"></p>
+                <div class="row">
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="pmMode">权限（八进制）</label>
+                            <input type="text" class="form-control ws-mono" id="pmMode" placeholder="755" maxlength="4">
+                            <div class="form-text" id="pmCur"></div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="pmUser">属主（留空不修改）</label>
+                            <input type="text" class="form-control ws-mono" id="pmUser" placeholder="root">
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="pmGroup">属组（可选）</label>
+                    <input type="text" class="form-control ws-mono" id="pmGroup" placeholder="root">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="savePerm()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 图片预览 -->
+<div class="modal fade" id="imgPreviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title ws-mono font-size-14 text-truncate" id="ipName"></h5>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" id="ipDownload"><i class="mdi mdi-download me-1"></i>下载</button>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center ws-imgbox">
+                <img id="ipImg" alt="预览" src="">
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 文件搜索结果 -->
+<div class="modal fade" id="searchResultsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title font-size-15" id="srTitle">搜索结果</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body py-2">
+                <div id="srList" class="d-flex flex-column"></div>
+            </div>
+        </div>
+    </div>
+</div>

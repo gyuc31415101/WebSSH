@@ -1,0 +1,89 @@
+    <!-- ============ 设备总览 ============ -->
+    <div class="ws-pane active" id="pane-overview">
+        <div class="ws-rings" id="ovRings"></div>
+
+        <div class="row g-3 ws-chart-row">
+            <div class="col-xxl-8">
+                <div class="card ws-fill">
+                    <div class="card-header align-items-center d-flex flex-wrap gap-3">
+                        <div class="d-flex align-items-center gap-3 flex-grow-1">
+                            <span class="ws-rate d-none" id="ovLoadNow"></span>
+                            <div class="d-flex align-items-center gap-2" id="ovIfSelWrap">
+                                <label class="form-label mb-0 font-size-12 text-muted" for="ovIfSel">网卡</label>
+                                <select class="form-select form-select-sm ws-ifsel" id="ovIfSel" onchange="renderChips();drawOvChart()"></select>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <label class="form-label mb-0 font-size-12 text-muted" for="ovRange">范围</label>
+                                <select class="form-select form-select-sm" id="ovRange" style="width:100px" onchange="ovRangeChange()">
+                                    <option value="live">实时</option>
+                                    <option value="1h">1 小时</option>
+                                    <option value="24h">24 小时</option>
+                                    <option value="7d">7 天</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="flex-shrink-0">
+                            <ul class="nav justify-content-end nav-tabs-custom rounded card-header-tabs" id="ovChartTabs" role="tablist">
+                                <li class="nav-item">
+                                    <a class="nav-link active" href="javascript: void(0);" id="tabNet" onclick="ovChartTab('net')">流量</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" href="javascript: void(0);" id="tabIo" onclick="ovChartTab('io')">磁盘</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" href="javascript: void(0);" id="tabLoad" onclick="ovChartTab('load')">负载</a>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="card-body ws-chart-box">
+                        <div class="row g-2 mb-2 flex-shrink-0" id="ovChips"></div>
+                        <canvas id="ovChart" height="260"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xxl-4">
+                <div class="card ws-fill">
+                    <div class="card-header d-flex align-items-center">
+                        <h5 class="card-title mb-0 font-size-15">SSH 登录日志</h5>
+                        <span id="ovSshStat" class="ws-rate ms-auto"></span>
+                    </div>
+                    <div id="ovSshList" class="ws-sshlist"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-xl-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-fire text-danger me-1"></i>CPU 占用 TOP 5</h5>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" id="ovTopCpu">
+                            <thead>
+                                <tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>用户</th><th>命令</th><th style="width:70px">操作</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-memory text-primary me-1"></i>内存占用 TOP 5</h5>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" id="ovTopMem">
+                            <thead>
+                                <tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>用户</th><th>命令</th><th style="width:70px">操作</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>

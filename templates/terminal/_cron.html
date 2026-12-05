@@ -1,0 +1,20 @@
+    <!-- ============ 计划任务 ============ -->
+    <div class="ws-pane" id="pane-cron">
+        <div class="card">
+            <div class="card-header d-flex align-items-center gap-2">
+                <h5 class="card-title mb-0 font-size-15">计划任务</h5>
+                <div class="ms-auto d-flex gap-1">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadCrons()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" onclick="openCronForm()"><i class="mdi mdi-plus me-1"></i>添加任务</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0" id="tblCron">
+                    <thead>
+                        <tr><th>任务名称</th><th>类型</th><th>执行周期</th><th>状态</th><th>上次执行</th><th style="width:250px">操作</th></tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>

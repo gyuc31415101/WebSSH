@@ -1,0 +1,36 @@
+    <!-- ============ SSH 终端 ============ -->
+    <div class="ws-pane" id="pane-term">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center justify-content-between gap-3 flex-wrap">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge badge-soft-danger" id="wsDot">未连接</span>
+                    <span class="font-size-13 text-muted" id="wsText">未连接</span>
+                </div>
+                <div class="d-flex gap-1 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('top -c\\n')">top</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('df -h\\n')">df -h</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('free -m\\n')">free</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('ll\\n')">ll</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('\\x03')">Ctrl+C</button>
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-sm btn-light waves-effect dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" onclick="loadSnippetMenu()">
+                            <i class="mdi mdi-lightning-bolt-outline me-1"></i>快捷命令
+                        </button>
+                        <div class="dropdown-menu ws-snippet-menu" id="snippetMenu">
+                            <span class="dropdown-item-text text-muted font-size-12">加载中...</span>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" title="终端设置" onclick="openTermSettings()"><i class="mdi mdi-cog-outline"></i></button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" title="全屏" onclick="termFullscreen()"><i class="mdi mdi-fullscreen"></i></button>
+                    <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="reconnect()">重连</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="clearActiveTerm()">清屏</button>
+                </div>
+            </div>
+        </div>
+        <div class="card ws-term-card" id="termCard">
+            <div class="ws-term-tabs d-flex align-items-center gap-1 px-2 pt-2" id="termTabs"></div>
+            <div class="card-body">
+                <div id="terminal-wrap"></div>
+            </div>
+        </div>
+    </div>

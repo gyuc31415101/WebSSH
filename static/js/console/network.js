@@ -1,0 +1,277 @@
+/* ==========================================================================
+   WebSSH 控制台 · 网络信息 / 网络设置 / 防火墙 / SSH 日志 / IP 屏蔽
+   依赖 base.html 的 esc()/toast() 与模板注入的 WS_SID/WS_ADDR；
+   共享工具见 core.js，须最先加载。
+   ========================================================================== */
+'use strict';
+
+/* ---------------- 网络信息 ---------------- */
+async function loadNetwork(manual) {
+  if (manual) toast('正在采集网络信息...');
+  const r = await fetch(`/api/servers/${SID}/network`).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  if (!r.ok) { toast(r.msg || '获取网络信息失败', false); return; }
+  const n = r.net;
+  document.querySelector('#tblIf tbody').innerHTML = n.ifaces.map(i => `<tr>
+    <td><b>${esc(i.name)}</b></td>
+    <td><span class="badge badge-soft-${i.state === 'UP' ? 'success' : 'secondary'}">${esc(i.state || '-')}</span></td>
+    <td>${i.mtu ?? '-'}</td><td class="ws-mono font-size-12">${esc(i.mac || '-')}</td>
+    <td class="ws-mono font-size-12">${(i.addrs || []).map(a => esc(a[0] + '/' + a[1])).join('<br>') || '-'}</td>
+    <td class="text-success">${fmtSize(i.rx || 0)}</td>
+    <td class="text-primary">${fmtSize(i.tx || 0)}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="text-center text-muted py-3">无数据</td></tr>';
+  document.querySelector('#tblPorts tbody').innerHTML = n.ports.map(p => `<tr>
+    <td>${esc(p.proto)}</td><td>${esc(p.state)}</td><td class="ws-mono font-size-12">${esc(p.local)}</td>
+    <td class="text-muted">${esc(p.proc || '-')}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="text-center text-muted py-3">无监听端口</td></tr>';
+}
+/* ---------------- 防火墙 ---------------- */
+let FW = null;
+const fwRulesPg = {page: 1, size: 12};
+async function loadFirewall(manual) {
+  if (manual) toast('正在读取防火墙状态...');
+  const r = await fetch(`/api/servers/${SID}/firewall`).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  if (!r.ok) { toast(r.msg || '获取防火墙信息失败', false); return; }
+  FW = r.fw;
+  const missing = FW.installed === false;
+  document.getElementById('fwMissing').classList.toggle('d-none', !missing);
+  const t = document.getElementById('fwType'), s = document.getElementById('fwState');
+  t.textContent = '类型: ' + (missing ? '未安装' : FW.type); t.className = 'badge badge-soft-secondary';
+  s.textContent = missing ? '未安装' : (FW.active ? '运行中' : '已停用');
+  s.className = 'badge badge-soft-' + (missing ? 'warning' : (FW.active ? 'success' : 'danger'));
+  const tg = document.getElementById('fwToggle');
+  tg.innerHTML = FW.active
+    ? '<i class="mdi mdi-stop-circle-outline me-1"></i>停用防火墙'
+    : '<i class="mdi mdi-play-outline me-1"></i>启用防火墙';
+  tg.className = 'btn btn-sm waves-effect ' + (FW.active ? 'btn-soft-danger' : 'btn-primary');
+  tg.style.display = FW.can_toggle && !missing ? '' : 'none';
+  document.getElementById('fwNote').textContent = FW.note || '';
+  renderFwRules();
+  document.getElementById('fwRaw').textContent = FW.raw || '';
+}
+function renderFwRules() {
+  if (!FW) return;
+  renderPaged(fwRulesPg, FW.rules || [], '#fwRulesArea', '#tblFw tbody', (rl, i) => `<tr>
+    <td>${rl.num ?? ((fwRulesPg.page - 1) * fwRulesPg.size + i + 1)}</td><td><b>${esc(rl.port || '-')}</b></td><td>${esc(rl.proto || '-')}</td>
+    <td><span class="badge badge-soft-${/ALLOW|ACCEPT/.test(rl.action) ? 'success' : 'danger'}">${esc(rl.action)}</span></td>
+    <td>${esc(rl.dir || 'IN')}</td>
+    <td><button class="btn btn-sm btn-soft-danger waves-effect" onclick='fwDel(${JSON.stringify(rl).replace(/'/g, "&#39;")})'><i class="mdi mdi-delete-outline"></i></button></td></tr>`,
+    '<tr><td colspan="6" class="text-center text-muted py-3">无端口规则</td></tr>',
+    {info: 'fwRulesInfo', pg: 'fwRulesPage', prev: 'fwRulesPrev', next: 'fwRulesNext'}, 38);
+}
+function fwRulesGo(d) { fwRulesPg.page += d; renderFwRules(); }
+async function fwAction(body, okMsg) {
+  const r = await fetch(`/api/servers/${SID}/firewall/action`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)}).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  toast(r.ok ? okMsg : ('操作失败: ' + (r.msg || '')), r.ok);
+  if (r.ok && r.fw) { FW = r.fw; loadFirewall(); }
+  return r;
+}
+function fwAdd() {
+  const port = document.getElementById('fwPort').value.trim();
+  if (!port) { toast('请输入端口', false); return; }
+  fwAction({action: document.getElementById('fwAct').value, port,
+            proto: document.getElementById('fwProto').value}, '规则操作完成');
+}
+function fwDel(rl) {
+  if (!confirm(`删除规则：${rl.port}/${rl.proto} ${rl.action} ？`)) return;
+  fwAction({action: 'delete', num: rl.num, port: rl.port, proto: rl.proto, rule_action: rl.action}, '规则已删除');
+}
+function fwToggle() {
+  const enabling = !FW.active;
+  const warn = enabling
+    ? '启用前将自动放行 SSH 端口与 WebSSH 管理端口，避免断开当前连接。继续？'
+    : '停用防火墙将移除全部包过滤保护，继续？';
+  if (!confirm(warn)) return;
+  fwAction({action: enabling ? 'enable' : 'disable'}, '操作完成');
+}
+async function fwInstall() {
+  if (!confirm('检测到目标机未安装防火墙。\n自动安装（apt/apk→ufw，yum/dnf/zypper→firewalld）并启用？\n会先放行 SSH 端口与 WebSSH 管理端口，避免断连。')) return;
+  const btn = document.getElementById('fwInstallBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>安装中...';
+  const r = await fetch(`/api/servers/${SID}/firewall/install`, {method: 'POST'})
+    .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  btn.disabled = false;
+  btn.innerHTML = '<i class="mdi mdi-download me-1"></i>自动安装防火墙';
+  toast(r.ok ? '防火墙已安装并启用' : ('安装失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) loadFirewall();
+}
+
+/* ---------------- SSH 登录日志 ---------------- */
+async function loadSshLog() {
+  const [r, br] = await Promise.all([
+    fetch(`/api/servers/${SID}/sshlog?lines=300`).then(x => x.json()).catch(e => ({ok: false, msg: e.message})),
+    fetch(`/api/servers/${SID}/bans`).then(x => x.json()).catch(() => ({ok: false, bans: []})),
+  ]);
+  if (!r.ok) { toast(r.msg || '获取 SSH 日志失败', false); return; }
+  const L = r.log;
+  const bans = br.bans || [];
+  const banned = new Set(bans.map(b => b.ip));
+  // 已屏蔽 IP 的记录不再展示（含统计与 TOP 榜）
+  const events = L.events.filter(e => !banned.has(e.ip));
+  const hidden = L.events.length - events.length;
+  const fails = events.filter(e => e.type !== 'ok');
+  SSH_FAIL_IPS = [...new Set(fails.map(e => e.ip))];  // 供「一键屏蔽失败 IP」使用
+  const top = (key) => {
+    const m = {};
+    fails.forEach(e => { m[e[key]] = (m[e[key]] || 0) + 1; });
+    return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  };
+  const s = {ok: events.length - fails.length, fail: fails.length,
+             top_ips: top('ip'), top_users: top('user')};
+  document.getElementById('sshLogSrc').textContent = L.path;
+  document.getElementById('sshLogStats').innerHTML = `
+    <span class="badge badge-soft-success">成功 ${s.ok}</span>
+    <span class="badge badge-soft-danger">失败 ${s.fail}</span>
+    <span class="font-size-12 text-muted">最近 300 行认证日志${hidden ? ` · 已隐藏 ${hidden} 条已屏蔽 IP 记录` : ''}</span>`;
+  const chips = (arr) => arr.map(([k, n]) =>
+    `<span class="badge badge-soft-secondary ws-mono">${esc(k)} ×${n}</span>`).join(' ');
+  document.getElementById('sshLogTop').innerHTML =
+    (s.top_ips.length ? `<div class="mb-1"><span class="text-muted">失败来源 TOP：</span>${chips(s.top_ips)}</div>` : '') +
+    (s.top_users.length ? `<div class="mb-1"><span class="text-muted">被试账户 TOP：</span>${chips(s.top_users)}</div>` : '') +
+    (!s.top_ips.length && !s.top_users.length ? '<span class="text-muted">近期无失败记录 ✅</span>' : '');
+  SSH_SHOWN = events.slice().reverse();  // 时间倒序：最新在上
+  renderSshPage();
+  renderBanList(bans);
+}
+const sshPg = {page: 1, size: 15};
+let SSH_SHOWN = [];
+const SSH_META = {ok: ['成功', 'success'], fail: ['失败', 'danger'], invalid: ['非法用户', 'warning']};
+function renderSshPage() {
+  renderPaged(sshPg, SSH_SHOWN, '#sshLogList', '#sshLogList', e => {
+    const [label, cls] = SSH_META[e.type] || ['未知', 'secondary'];
+    const banBtn = e.type === 'ok' ? '' :
+      `<button class="btn btn-sm btn-soft-danger waves-effect flex-shrink-0" title="永久屏蔽该 IP" onclick="banIp('${esc(e.ip)}', 'perm')"><i class="mdi mdi-shield-lock-outline"></i></button>`;
+    return `<div class="ws-ssh-row font-size-13">
+      <span class="t">${esc(e.time)}</span>
+      <span class="badge badge-soft-${cls} flex-shrink-0">${label}</span>
+      <span class="who"><b>${esc(e.user)}</b> @ ${esc(e.ip)}${e.port ? ':' + esc(e.port) : ''}</span>
+      <span class="text-muted flex-shrink-0">${esc(e.method)}</span>${banBtn}</div>`;
+  }, '<div class="text-muted p-3">无 SSH 认证记录</div>',
+    {info: 'sshInfo', pg: 'sshPage', prev: 'sshPrev', next: 'sshNext'}, 31);
+}
+function sshGo(d) { sshPg.page += d; renderSshPage(); }
+
+/* ---------------- IP 屏蔽 ----------------
+   屏蔽列表位于防火墙页「已屏蔽 IP」tab（#tblBans），SSH 日志卡内不再展示 */
+const BAN_LABEL = {'1h': '1 小时', '5h': '5 小时', '24h': '24 小时', 'perm': '永久'};
+let BANS = [], SSH_FAIL_IPS = [];
+const banPg = {page: 1, size: 12};
+function fmtLeft(exp) {
+  if (!exp) return '永久';
+  let s = Math.max(0, Math.floor(exp - Date.now() / 1000));
+  const h = Math.floor(s / 3600); s %= 3600;
+  const m = Math.floor(s / 60);
+  return `剩 ${h}h${String(m).padStart(2, '0')}m`;
+}
+function renderBanList(bans) {
+  BANS = bans || [];
+  const cnt = document.getElementById('banCount');
+  if (cnt) cnt.textContent = BANS.length;
+  renderBanPage();
+}
+function renderBanPage() {
+  renderPaged(banPg, BANS, '#banArea', '#tblBans tbody', b => `<tr>
+    <td class="ws-mono">${esc(b.ip)}</td>
+    <td>${BAN_LABEL[b.duration] || esc(b.duration)}</td>
+    <td class="text-muted font-size-12">${b.expire_at ? fmtLeft(b.expire_at) : '-'}</td>
+    <td class="text-end"><button class="btn btn-sm btn-soft-secondary waves-effect py-0" title="解除屏蔽" onclick="unbanIp('${esc(b.ip)}')">解除</button></td>
+  </tr>`, '<tr><td colspan="4" class="text-center text-muted py-3">暂无已屏蔽 IP</td></tr>',
+    {info: 'banInfo', pg: 'banPage', prev: 'banPrev', next: 'banNext'}, 38);
+}
+function banGo(d) { banPg.page += d; renderBanPage(); }
+
+// 规则/屏蔽 tab 切换、窗口尺寸变化后重算分页（页大小随新高度自适应）
+document.querySelectorAll('a[data-bs-toggle="tab"][href="#fwTabRules"], a[data-bs-toggle="tab"][href="#fwTabBans"]')
+  .forEach(a => a.addEventListener('shown.bs.tab', () => { renderFwRules(); renderBanPage(); }));
+let fwResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!document.getElementById('pane-fw').classList.contains('active')) return;
+  clearTimeout(fwResizeTimer);
+  fwResizeTimer = setTimeout(() => { renderFwRules(); renderBanPage(); renderSshPage(); }, 150);
+});
+// dur 默认永久；可传 '1h' | '5h' | '24h' | 'perm'
+async function banIp(ip, dur = 'perm') {
+  ip = String(ip || '').trim();
+  if (!ip) { toast('请输入要屏蔽的 IP', false); return; }
+  if (!confirm(`屏蔽 ${ip}（${BAN_LABEL[dur] || dur}）？屏蔽期间该 IP 的所有入站连接将被丢弃。`)) return;
+  const r = await fetch(`/api/servers/${SID}/bans/add`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ip, duration: dur})}).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  toast(r.ok ? ('✅ ' + r.msg) : ('屏蔽失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) { loadSshLog(); loadFirewall(); loadOvSsh(); }
+}
+async function unbanIp(ip) {
+  if (!confirm(`解除对 ${ip} 的屏蔽？`)) return;
+  const r = await fetch(`/api/servers/${SID}/bans/remove`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ip})}).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  toast(r.ok ? ('✅ ' + r.msg) : ('解除失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) { loadSshLog(); loadFirewall(); loadOvSsh(); }
+}
+
+/* --- 一键批量：屏蔽登录失败 IP / 解除全部屏蔽 --- */
+async function banBatch(action, ips, duration = 'perm') {
+  const r = await fetch(`/api/servers/${SID}/bans/batch`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action, ips, duration})}).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  const fail = (r.results || []).filter(x => !x.ok);
+  toast(r.ok ? (fail.length ? `${r.msg}，首个失败: ${fail[0].msg || ''}` : `✅ ${r.msg}`)
+             : ('操作失败: ' + (r.msg || '')), r.ok && !fail.length);
+  loadSshLog(); loadFirewall(); loadOvSsh();
+}
+async function banFailedAll() {
+  const banned = new Set(BANS.map(b => b.ip));
+  const ips = SSH_FAIL_IPS.filter(ip => !banned.has(ip));
+  if (!ips.length) { toast('近期没有可屏蔽的登录失败 IP', false); return; }
+  if (!confirm(`永久屏蔽以下 ${ips.length} 个登录失败 IP？\n${ips.join('\n')}`)) return;
+  await banBatch('add', ips, 'perm');
+}
+async function unbanAll() {
+  if (!BANS.length) { toast('当前没有已屏蔽 IP', false); return; }
+  if (!confirm(`解除全部 ${BANS.length} 个已屏蔽 IP？`)) return;
+  await banBatch('remove', BANS.map(b => b.ip));
+}
+/* ---------------- 网络设置 ---------------- */
+let NC = null;
+async function loadNetconf() {
+  const r = await fetch(`/api/servers/${SID}/netconf`).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  if (!r.ok) { toast(r.msg || '获取网络配置失败', false); return; }
+  NC = r.conf;
+  document.getElementById('ncMgr').textContent = '配置方式: ' + NC.manager;
+  document.getElementById('ncHost').value = NC.hostname || '';
+  const sel = document.getElementById('ncIf');
+  sel.innerHTML = NC.ifaces.filter(i => i.name !== 'lo').map(i => {
+    const v4 = (i.addrs || []).find(a => !String(a[0]).includes(':'));
+    return `<option value="${esc(i.name)}"${i.name === NC.def_if ? ' selected' : ''}>${esc(i.name)}${v4 ? ' (' + esc(v4[0]) + ')' : ''}</option>`;
+  }).join('');
+  sel.onchange = () => fillNc(sel.value);
+  document.getElementById('ncRaw').textContent = NC.raw || '(无)';
+  fillNc(NC.def_if);
+}
+function fillNc(name) {
+  if (!NC) return;
+  const i = NC.ifaces.find(x => x.name === name);
+  const v4 = i && (i.addrs || []).find(a => !String(a[0]).includes(':') && a[0] !== '127.0.0.1');
+  document.getElementById('ncAddr').value = v4 ? v4[0] : '';
+  document.getElementById('ncPrefix').value = v4 ? v4[1] : 24;
+  document.getElementById('ncGw').value = NC.gateway || '';
+  document.getElementById('ncDns').value = (NC.dns || []).join(', ');
+}
+async function ncApply() {
+  if (!confirm('应用网络配置可能短暂中断 SSH 连接（系统会先备份原配置）。继续？')) return;
+  const body = {
+    hostname: document.getElementById('ncHost').value.trim(),
+    iface: document.getElementById('ncIf').value,
+    address: document.getElementById('ncAddr').value.trim(),
+    prefix: +document.getElementById('ncPrefix').value || 24,
+    gateway: document.getElementById('ncGw').value.trim(),
+    dns: document.getElementById('ncDns').value.split(/[,，\s]+/).filter(Boolean),
+  };
+  const r = await fetch(`/api/servers/${SID}/netconf/apply`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)}).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  toast(r.ok ? ('✅ ' + (r.msg || '已应用')) : ('应用失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) setTimeout(() => { loadNetconf(); loadNetwork(); }, 2000);
+}

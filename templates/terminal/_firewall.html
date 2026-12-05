@@ -1,0 +1,134 @@
+    <!-- ============ 防火墙 ============ -->
+    <div class="ws-pane" id="pane-fw">
+        <div class="row g-3">
+            <div class="col-xxl-7 fw-col">
+                    <div class="card">
+                        <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                            <h5 class="card-title mb-0 font-size-15">防火墙</h5>
+                            <span class="badge badge-soft-secondary" id="fwType">检测中</span>
+                            <span class="badge badge-soft-secondary" id="fwState">-</span>
+                            <div class="ms-auto d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-light waves-effect" id="fwToggle" onclick="fwToggle()">启用/停用</button>
+                                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadFirewall(true)"><i class="mdi mdi-refresh"></i> 刷新</button>
+                            </div>
+                        </div>
+                        <div class="card-body py-3 d-none" id="fwMissing">
+                            <div class="d-flex align-items-center gap-3 flex-wrap">
+                                <i class="mdi mdi-shield-off-outline text-warning fs-3"></i>
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold">未安装防火墙</div>
+                                    <div class="text-muted font-size-12">目标机未检测到 ufw / firewalld / iptables，可自动安装并启用（会先放行 SSH 端口与 WebSSH 管理端口防断连）</div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="fwInstallBtn" onclick="fwInstall()"><i class="mdi mdi-download me-1"></i>自动安装防火墙</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header"><h5 class="card-title mb-0 font-size-15">添加规则</h5></div>
+                        <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                            <input type="text" class="form-control form-control-sm ws-mono" id="fwPort" placeholder="端口，如 8080 或 8000:8010" style="width:230px">
+                            <select class="form-select form-select-sm" id="fwProto" style="width:92px">
+                                <option>tcp</option><option>udp</option>
+                            </select>
+                            <select class="form-select form-select-sm" id="fwAct" style="width:132px">
+                                <option value="allow">允许 ALLOW</option><option value="deny">拒绝 DENY</option>
+                            </select>
+                            <button type="button" class="btn btn-primary btn-sm waves-effect waves-light" onclick="fwAdd()">添加规则</button>
+                            <span class="font-size-12 text-muted" id="fwNote"></span>
+                        </div>
+                    </div>
+
+                    <div class="card fw-list-card">
+                        <div class="card-header align-items-center d-flex">
+                            <h5 class="card-title mb-0 font-size-15 flex-grow-1">防火墙规则</h5>
+                            <div class="flex-shrink-0">
+                                <ul class="nav justify-content-end nav-tabs-custom rounded card-header-tabs" role="tablist">
+                                    <li class="nav-item">
+                                        <a class="nav-link active" data-bs-toggle="tab" href="#fwTabRules" role="tab">现有规则</a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link" data-bs-toggle="tab" href="#fwTabBans" role="tab">已屏蔽 IP <span class="badge badge-soft-danger ms-1" id="banCount">0</span></a>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="tab-content">
+                            <!-- Tab 1：现有规则 -->
+                            <div class="tab-pane active" id="fwTabRules" role="tabpanel">
+                                <div class="table-responsive fw-table-area" id="fwRulesArea">
+                                    <table class="table table-sm table-hover align-middle mb-0" id="tblFw">
+                                        <thead><tr><th>#</th><th>端口/对象</th><th>协议</th><th>动作</th><th>方向</th><th></th></tr></thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                                <div class="ws-pager d-flex align-items-center gap-2 px-3 py-2 border-top">
+                                    <span class="font-size-12 text-muted" id="fwRulesInfo">共 0 条</span>
+                                    <div class="ms-auto d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="fwRulesPrev" onclick="fwRulesGo(-1)"><i class="mdi mdi-chevron-left"></i></button>
+                                        <span class="font-size-12 ws-mono" id="fwRulesPage">1/1</span>
+                                        <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="fwRulesNext" onclick="fwRulesGo(1)"><i class="mdi mdi-chevron-right"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- Tab 2：SSH 屏蔽 IP 列表 -->
+                            <div class="tab-pane" id="fwTabBans" role="tabpanel">
+                                <div class="px-3 pt-2 pb-1 d-flex align-items-center gap-2 flex-wrap">
+                                    <span class="font-size-12 text-muted">屏蔽期间对应 IP 的所有入站连接将被丢弃</span>
+                                    <div class="ms-auto d-flex gap-1">
+                                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="banFailedAll()"><i class="mdi mdi-shield-lock-outline me-1"></i>一键屏蔽失败 IP</button>
+                                        <button type="button" class="btn btn-sm btn-soft-secondary waves-effect" onclick="unbanAll()"><i class="mdi mdi-shield-off-outline me-1"></i>一键解除全部</button>
+                                    </div>
+                                </div>
+                                <div class="table-responsive fw-table-area" id="banArea">
+                                    <table class="table table-sm table-hover align-middle mb-0" id="tblBans">
+                                        <thead><tr><th>IP</th><th>时长</th><th>剩余</th><th></th></tr></thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                                <div class="ws-pager d-flex align-items-center gap-2 px-3 py-2 border-top">
+                                    <span class="font-size-12 text-muted" id="banInfo">共 0 条</span>
+                                    <div class="ms-auto d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="banPrev" onclick="banGo(-1)"><i class="mdi mdi-chevron-left"></i></button>
+                                        <span class="font-size-12 ws-mono" id="banPage">1/1</span>
+                                        <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="banNext" onclick="banGo(1)"><i class="mdi mdi-chevron-right"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header d-flex align-items-center">
+                            <h5 class="card-title mb-0 font-size-15">原始输出</h5>
+                            <button class="btn btn-sm btn-light waves-effect ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#fwRawBox" aria-expanded="false">展开/收起</button>
+                        </div>
+                        <div class="collapse" id="fwRawBox">
+                            <pre class="ws-raw" id="fwRaw"></pre>
+                        </div>
+                    </div>
+            </div>
+
+            <div class="col-xxl-5 fw-col">
+                <div class="card fw-list-card">
+                    <div class="card-header d-flex align-items-center gap-2">
+                        <h5 class="card-title mb-0 font-size-15">SSH 登录日志</h5>
+                        <span class="badge badge-soft-secondary ws-mono ms-auto" id="sshLogSrc">-</span>
+                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="banFailedAll()" title="永久屏蔽近期所有登录失败的 IP"><i class="mdi mdi-shield-lock-outline"></i> 一键屏蔽失败 IP</button>
+                        <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadSshLog()"><i class="mdi mdi-refresh"></i> 刷新</button>
+                    </div>
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap" id="sshLogStats"></div>
+                    <div class="px-3 pb-2 d-flex flex-column gap-1 font-size-13" id="sshLogTop"></div>
+                    <div class="fw-log-area" id="sshLogList"></div>
+                    <div class="ws-pager d-flex align-items-center gap-2 px-3 py-2 border-top">
+                        <span class="font-size-12 text-muted" id="sshInfo">共 0 条</span>
+                        <div class="ms-auto d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="sshPrev" onclick="sshGo(-1)"><i class="mdi mdi-chevron-left"></i></button>
+                            <span class="font-size-12 ws-mono" id="sshPage">1/1</span>
+                            <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="sshNext" onclick="sshGo(1)"><i class="mdi mdi-chevron-right"></i></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>

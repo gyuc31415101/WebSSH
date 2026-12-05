@@ -1,0 +1,115 @@
+    <!-- ============ 网络信息 ============ -->
+    <div class="ws-pane" id="pane-net">
+        <div class="card">
+            <div class="card-header align-items-center d-flex">
+                <h5 class="card-title mb-0 font-size-15 flex-grow-1">网络信息</h5>
+                <div class="flex-shrink-0">
+                    <ul class="nav justify-content-end nav-tabs-custom rounded card-header-tabs" role="tablist">
+                        <li class="nav-item">
+                            <a class="nav-link active" data-bs-toggle="tab" href="#netTabCfg" role="tab">网络设置</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-bs-toggle="tab" href="#netTabPorts" role="tab">监听端口</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="tab-content">
+                <!-- Tab 1：网络设置 + 网络接口 -->
+                <div class="tab-pane active" id="netTabCfg" role="tabpanel">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="card-title mb-0 font-size-15">网络设置</h5>
+                            <span class="badge badge-soft-secondary ms-auto" id="ncMgr">检测中</span>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncHost">主机名</label>
+                                    <input type="text" class="form-control" id="ncHost">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncIf">配置网卡</label>
+                                    <select class="form-select" id="ncIf"></select>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncPrefix">前缀长度</label>
+                                    <input type="number" class="form-control" id="ncPrefix" value="24" min="1" max="128">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncAddr">IP 地址（留空表示 DHCP）</label>
+                                    <input type="text" class="form-control ws-mono" id="ncAddr" placeholder="192.168.110.212">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncGw">网关</label>
+                                    <input type="text" class="form-control ws-mono" id="ncGw" placeholder="192.168.110.1">
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label" for="ncDns">DNS（逗号分隔）</label>
+                                    <input type="text" class="form-control ws-mono" id="ncDns" placeholder="223.5.5.5, 114.114.114.114">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button type="button" class="btn btn-primary btn-sm waves-effect waves-light" onclick="ncApply()">保存并应用</button>
+                            <span class="font-size-12 text-muted">应用网络配置可能短暂中断 SSH 连接；系统会先自动备份原配置（bak-webssh-时间戳）</span>
+                        </div>
+                        <div class="mt-3">
+                            <button class="btn btn-sm btn-light waves-effect" type="button" data-bs-toggle="collapse" data-bs-target="#ncRawBox" aria-expanded="false">
+                                <i class="mdi mdi-file-document-outline me-1"></i>当前配置文件
+                            </button>
+                            <div class="collapse mt-2" id="ncRawBox">
+                                <pre class="ws-raw border rounded" id="ncRaw"></pre>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card-body border-top">
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="card-title mb-0 font-size-15">网络接口</h5>
+                            <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="loadNetwork(true)">
+                                <i class="mdi mdi-refresh me-1"></i>刷新
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" id="tblIf">
+                                <thead>
+                                    <tr><th>接口</th><th>状态</th><th>MTU</th><th>MAC</th><th>地址</th><th>↓ 累计接收</th><th>↑ 累计发送</th></tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2：监听端口 -->
+                <div class="tab-pane" id="netTabPorts" role="tabpanel">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="card-title mb-0 font-size-15">监听端口</h5>
+                            <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="loadNetwork(true)">
+                                <i class="mdi mdi-refresh me-1"></i>刷新
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" id="tblPorts">
+                                <thead><tr><th>协议</th><th>状态</th><th>本地地址</th><th>进程</th></tr></thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>

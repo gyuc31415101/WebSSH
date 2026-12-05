@@ -1,0 +1,83 @@
+<!-- 终端设置 -->
+<div class="modal fade" id="termSettingsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">终端设置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="tsFontSize">字号</label>
+                            <input type="number" class="form-control" id="tsFontSize" value="14" min="12" max="24">
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="tsCursor">光标样式</label>
+                            <select class="form-select" id="tsCursor">
+                                <option value="block">方块</option>
+                                <option value="underline">下划线</option>
+                                <option value="bar">竖线</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="tsFont">字体</label>
+                    <select class="form-select" id="tsFont">
+                        <option value='Consolas, "Courier New", monospace'>Consolas</option>
+                        <option value='"Cascadia Code", Consolas, monospace'>Cascadia Code</option>
+                        <option value='"JetBrains Mono", Consolas, monospace'>JetBrains Mono</option>
+                        <option value='"Fira Code", Consolas, monospace'>Fira Code</option>
+                        <option value='Menlo, Monaco, "Courier New", monospace'>Menlo / Monaco</option>
+                        <option value='"Courier New", monospace'>Courier New</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="tsTheme">配色方案</label>
+                    <select class="form-select" id="tsTheme">
+                        <option value="dark">深色（默认）</option>
+                        <option value="light">浅色</option>
+                        <option value="solarized">Solarized Dark</option>
+                        <option value="monokai">Monokai</option>
+                    </select>
+                </div>
+                <div class="form-text">设置保存在浏览器本地，对全部终端标签生效</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveTermSettings()">应用</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 快捷命令管理 -->
+<div class="modal fade" id="snippetMgrModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">快捷命令管理</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="ws-scroll-list border rounded mb-3" id="snipList" style="max-height:280px"></div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <input type="text" class="form-control" id="snName" placeholder="名称，如：查看端口">
+                    </div>
+                    <div class="col-md-8">
+                        <div class="input-group">
+                            <input type="text" class="form-control ws-mono" id="snContent" placeholder="命令内容，如：ss -tlnp">
+                            <button type="button" class="btn btn-primary waves-effect waves-light" onclick="addSnippet()">添加</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-text">点击终端工具栏的片段只发送内容、不自动回车，便于检查后再执行</div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -758,8 +758,34 @@ async function loadNetwork(manual) {
     || '<tr><td colspan="4" class="text-center text-muted py-3">无监听端口</td></tr>';
 }
 
+/* ---------------- 通用客户端分页（页大小按可视区域高度自适应） ---------------- */
+function renderPaged(st, items, areaSel, bodySel, rowHtml, emptyHtml, ids, estRowH) {
+  const area = document.querySelector(areaSel), body = document.querySelector(bodySel);
+  if (!area || !body) return;
+  const draw = () => {
+    const pages = Math.max(1, Math.ceil(items.length / st.size));
+    st.page = Math.min(Math.max(1, st.page), pages);
+    body.innerHTML = items.slice((st.page - 1) * st.size, st.page * st.size).map(rowHtml).join('') || emptyHtml;
+    document.getElementById(ids.info).textContent = `共 ${items.length} 条`;
+    document.getElementById(ids.pg).textContent = `${st.page}/${pages}`;
+    document.getElementById(ids.prev).disabled = st.page <= 1;
+    document.getElementById(ids.next).disabled = st.page >= pages;
+  };
+  const thead = area.querySelector('thead');
+  const avail = area.clientHeight - (thead ? thead.offsetHeight : 0);
+  if (avail > 0 && items.length) {
+    st.size = Math.max(3, Math.floor(avail / estRowH));
+    draw();
+    // 用实际行高再校准一次页大小，避免溢出或留白过多
+    const row = body.querySelector('tr, .ws-ssh-row');
+    const fit = row ? Math.max(3, Math.floor(avail / row.offsetHeight)) : st.size;
+    if (fit !== st.size) { st.size = fit; draw(); }
+  } else draw();
+}
+
 /* ---------------- 防火墙 ---------------- */
 let FW = null;
+const fwRulesPg = {page: 1, size: 12};
 async function loadFirewall(manual) {
   if (manual) toast('正在读取防火墙状态...');
   const r = await fetch(`/api/servers/${SID}/firewall`).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
@@ -778,14 +804,20 @@ async function loadFirewall(manual) {
   tg.className = 'btn btn-sm waves-effect ' + (FW.active ? 'btn-soft-danger' : 'btn-primary');
   tg.style.display = FW.can_toggle && !missing ? '' : 'none';
   document.getElementById('fwNote').textContent = FW.note || '';
-  document.querySelector('#tblFw tbody').innerHTML = FW.rules.map((rl, i) => `<tr>
-    <td>${rl.num ?? (i + 1)}</td><td><b>${esc(rl.port || '-')}</b></td><td>${esc(rl.proto || '-')}</td>
-    <td><span class="badge badge-soft-${/ALLOW|ACCEPT/.test(rl.action) ? 'success' : 'danger'}">${esc(rl.action)}</span></td>
-    <td>${esc(rl.dir || 'IN')}</td>
-    <td><button class="btn btn-sm btn-soft-danger waves-effect" onclick='fwDel(${JSON.stringify(rl).replace(/'/g, "&#39;")})'><i class="mdi mdi-delete-outline"></i></button></td></tr>`).join('')
-    || '<tr><td colspan="6" class="text-center text-muted py-3">无端口规则</td></tr>';
+  renderFwRules();
   document.getElementById('fwRaw').textContent = FW.raw || '';
 }
+function renderFwRules() {
+  if (!FW) return;
+  renderPaged(fwRulesPg, FW.rules || [], '#fwRulesArea', '#tblFw tbody', (rl, i) => `<tr>
+    <td>${rl.num ?? ((fwRulesPg.page - 1) * fwRulesPg.size + i + 1)}</td><td><b>${esc(rl.port || '-')}</b></td><td>${esc(rl.proto || '-')}</td>
+    <td><span class="badge badge-soft-${/ALLOW|ACCEPT/.test(rl.action) ? 'success' : 'danger'}">${esc(rl.action)}</span></td>
+    <td>${esc(rl.dir || 'IN')}</td>
+    <td><button class="btn btn-sm btn-soft-danger waves-effect" onclick='fwDel(${JSON.stringify(rl).replace(/'/g, "&#39;")})'><i class="mdi mdi-delete-outline"></i></button></td></tr>`,
+    '<tr><td colspan="6" class="text-center text-muted py-3">无端口规则</td></tr>',
+    {info: 'fwRulesInfo', pg: 'fwRulesPage', prev: 'fwRulesPrev', next: 'fwRulesNext'}, 38);
+}
+function fwRulesGo(d) { fwRulesPg.page += d; renderFwRules(); }
 async function fwAction(body, okMsg) {
   const r = await fetch(`/api/servers/${SID}/firewall/action`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -807,13 +839,13 @@ function fwDel(rl) {
 function fwToggle() {
   const enabling = !FW.active;
   const warn = enabling
-    ? '警告：若未放行 SSH 端口，启用防火墙可能断开当前连接！继续？'
+    ? '启用前将自动放行 SSH 端口与 WebSSH 管理端口，避免断开当前连接。继续？'
     : '停用防火墙将移除全部包过滤保护，继续？';
   if (!confirm(warn)) return;
   fwAction({action: enabling ? 'enable' : 'disable'}, '操作完成');
 }
 async function fwInstall() {
-  if (!confirm('检测到目标机未安装防火墙。\n自动安装（apt/apk→ufw，yum/dnf/zypper→firewalld）并启用？\n会先放行当前 SSH 端口，避免断连。')) return;
+  if (!confirm('检测到目标机未安装防火墙。\n自动安装（apt/apk→ufw，yum/dnf/zypper→firewalld）并启用？\n会先放行 SSH 端口与 WebSSH 管理端口，避免断连。')) return;
   const btn = document.getElementById('fwInstallBtn');
   btn.disabled = true;
   btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>安装中...';
@@ -858,10 +890,16 @@ async function loadSshLog() {
     (s.top_ips.length ? `<div class="mb-1"><span class="text-muted">失败来源 TOP：</span>${chips(s.top_ips)}</div>` : '') +
     (s.top_users.length ? `<div class="mb-1"><span class="text-muted">被试账户 TOP：</span>${chips(s.top_users)}</div>` : '') +
     (!s.top_ips.length && !s.top_users.length ? '<span class="text-muted">近期无失败记录 ✅</span>' : '');
-  const meta = {ok: ['成功', 'success'], fail: ['失败', 'danger'], invalid: ['非法用户', 'warning']};
-  const shown = events.slice().reverse();  // 时间倒序：最新在上
-  document.getElementById('sshLogList').innerHTML = shown.map(e => {
-    const [label, cls] = meta[e.type] || ['未知', 'secondary'];
+  SSH_SHOWN = events.slice().reverse();  // 时间倒序：最新在上
+  renderSshPage();
+  renderBanList(bans);
+}
+const sshPg = {page: 1, size: 15};
+let SSH_SHOWN = [];
+const SSH_META = {ok: ['成功', 'success'], fail: ['失败', 'danger'], invalid: ['非法用户', 'warning']};
+function renderSshPage() {
+  renderPaged(sshPg, SSH_SHOWN, '#sshLogList', '#sshLogList', e => {
+    const [label, cls] = SSH_META[e.type] || ['未知', 'secondary'];
     const banBtn = e.type === 'ok' ? '' :
       `<button class="btn btn-sm btn-soft-danger waves-effect flex-shrink-0" title="永久屏蔽该 IP" onclick="banIp('${esc(e.ip)}', 'perm')"><i class="mdi mdi-shield-lock-outline"></i></button>`;
     return `<div class="ws-ssh-row font-size-13">
@@ -869,15 +907,16 @@ async function loadSshLog() {
       <span class="badge badge-soft-${cls} flex-shrink-0">${label}</span>
       <span class="who"><b>${esc(e.user)}</b> @ ${esc(e.ip)}${e.port ? ':' + esc(e.port) : ''}</span>
       <span class="text-muted flex-shrink-0">${esc(e.method)}</span>${banBtn}</div>`;
-  }).join('') || '<div class="text-muted p-3">无 SSH 认证记录</div>';
-  document.getElementById('sshLogList').scrollTop = 0;
-  renderBanList(bans);
+  }, '<div class="text-muted p-3">无 SSH 认证记录</div>',
+    {info: 'sshInfo', pg: 'sshPage', prev: 'sshPrev', next: 'sshNext'}, 31);
 }
+function sshGo(d) { sshPg.page += d; renderSshPage(); }
 
 /* ---------------- IP 屏蔽 ----------------
    屏蔽列表位于防火墙页「已屏蔽 IP」tab（#tblBans），SSH 日志卡内不再展示 */
 const BAN_LABEL = {'1h': '1 小时', '5h': '5 小时', '24h': '24 小时', 'perm': '永久'};
 let BANS = [], SSH_FAIL_IPS = [];
+const banPg = {page: 1, size: 12};
 function fmtLeft(exp) {
   if (!exp) return '永久';
   let s = Math.max(0, Math.floor(exp - Date.now() / 1000));
@@ -889,15 +928,28 @@ function renderBanList(bans) {
   BANS = bans || [];
   const cnt = document.getElementById('banCount');
   if (cnt) cnt.textContent = BANS.length;
-  const tb = document.querySelector('#tblBans tbody');
-  if (!tb) return;
-  tb.innerHTML = BANS.map(b => `<tr>
+  renderBanPage();
+}
+function renderBanPage() {
+  renderPaged(banPg, BANS, '#banArea', '#tblBans tbody', b => `<tr>
     <td class="ws-mono">${esc(b.ip)}</td>
     <td>${BAN_LABEL[b.duration] || esc(b.duration)}</td>
     <td class="text-muted font-size-12">${b.expire_at ? fmtLeft(b.expire_at) : '-'}</td>
     <td class="text-end"><button class="btn btn-sm btn-soft-secondary waves-effect py-0" title="解除屏蔽" onclick="unbanIp('${esc(b.ip)}')">解除</button></td>
-  </tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted py-3">暂无已屏蔽 IP</td></tr>';
+  </tr>`, '<tr><td colspan="4" class="text-center text-muted py-3">暂无已屏蔽 IP</td></tr>',
+    {info: 'banInfo', pg: 'banPage', prev: 'banPrev', next: 'banNext'}, 38);
 }
+function banGo(d) { banPg.page += d; renderBanPage(); }
+
+// 规则/屏蔽 tab 切换、窗口尺寸变化后重算分页（页大小随新高度自适应）
+document.querySelectorAll('a[data-bs-toggle="tab"][href="#fwTabRules"], a[data-bs-toggle="tab"][href="#fwTabBans"]')
+  .forEach(a => a.addEventListener('shown.bs.tab', () => { renderFwRules(); renderBanPage(); }));
+let fwResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!document.getElementById('pane-fw').classList.contains('active')) return;
+  clearTimeout(fwResizeTimer);
+  fwResizeTimer = setTimeout(() => { renderFwRules(); renderBanPage(); renderSshPage(); }, 150);
+});
 // dur 默认永久；可传 '1h' | '5h' | '24h' | 'perm'
 async function banIp(ip, dur = 'perm') {
   ip = String(ip || '').trim();

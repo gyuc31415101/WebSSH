@@ -1,0 +1,211 @@
+    <!-- ============ Docker ============ -->
+    <div class="ws-pane" id="pane-docker">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <h5 class="card-title mb-0 font-size-15">Docker 管理</h5>
+                <span class="badge badge-soft-secondary" id="dkState">检测中</span>
+                <ul class="nav nav-pills ms-auto mb-0" id="dkSubNav">
+                    <li class="nav-item"><button type="button" class="nav-link active" data-dksub="overview" onclick="dkSwitch('overview')">总览</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="containers" onclick="dkSwitch('containers')">容器</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="images" onclick="dkSwitch('images')">镜像</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="compose" onclick="dkSwitch('compose')">编排</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="networks" onclick="dkSwitch('networks')">网络</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="volumes" onclick="dkSwitch('volumes')">存储卷</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="registries" onclick="dkSwitch('registries')">仓库</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="settings" onclick="dkSwitch('settings')">设置</button></li>
+                </ul>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="dkRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+            </div>
+        </div>
+        <div id="dkMissing" class="card d-none">
+            <div class="card-body text-center py-5 text-muted">
+                <i class="mdi mdi-package-variant-closed display-4"></i>
+                <h5 class="mt-3">未检测到 Docker</h5>
+                <p class="mb-3 font-size-13">该服务器未安装 docker 或当前用户无权限，可一键自动安装</p>
+                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="dkInstallBtn" onclick="dkInstall()"><i class="mdi mdi-download me-1"></i>自动安装 Docker</button>
+            </div>
+        </div>
+        <div id="dkSubWrap" class="d-none">
+            <!-- 总览 -->
+            <div class="dk-sub" id="dksub-overview">
+                <div class="row g-3" id="dkOvCards"></div>
+                <div class="card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <h5 class="card-title mb-0 font-size-15">容器资源</h5>
+                        <input type="text" class="form-control form-control-sm ms-auto" id="dkOvSearch" style="width:200px" placeholder="搜索名称 / 镜像" oninput="renderDkOvGrid()">
+                        <select class="form-select form-select-sm" id="dkOvFilter" style="width:110px" onchange="renderDkOvGrid()">
+                            <option value="">全部状态</option><option value="running">运行中</option><option value="exited">已停止</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="dk-grid" id="dkOvGrid"></div>
+            </div>
+            <!-- 容器 -->
+            <div class="dk-sub d-none" id="dksub-containers">
+                <div class="card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <div id="dkBatchBar" class="d-none d-flex align-items-center gap-1 flex-wrap">
+                            <span class="font-size-12 text-muted me-1">已选 <b id="dkSelCount">0</b> 项</span>
+                            <button class="btn btn-sm btn-light waves-effect" onclick="dkBatch('start')">启动</button>
+                            <button class="btn btn-sm btn-light waves-effect" onclick="dkBatch('stop')">停止</button>
+                            <button class="btn btn-sm btn-light waves-effect" onclick="dkBatch('restart')">重启</button>
+                            <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkBatch('rm')">删除</button>
+                        </div>
+                        <button class="btn btn-sm btn-primary waves-effect waves-light" onclick="dkOpenRun()"><i class="mdi mdi-plus me-1"></i>创建容器</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="dkPrune()"><i class="mdi mdi-broom me-1"></i>清理容器</button>
+                        <button class="btn btn-sm btn-light waves-effect ms-auto" onclick="loadDkContainers()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    </div>
+                </div>
+                <div class="card ws-filelist-card">
+                    <div class="card-body">
+                        <div class="ws-filelist">
+                            <table class="table table-sm table-hover align-middle mb-0" id="tblDk">
+                                <thead>
+                                    <tr><th style="width:30px"><input type="checkbox" class="form-check-input" id="dkSelAll" onchange="dkToggleAll(this)"></th><th>名称</th><th>镜像</th><th>状态</th><th>端口</th><th style="width:300px">操作</th></tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- 镜像 -->
+            <div class="dk-sub d-none" id="dksub-images">
+                <div class="card">
+                    <div class="card-header d-flex align-items-center gap-2 flex-wrap py-2">
+                        <h5 class="card-title mb-0 font-size-15">线上镜像</h5>
+                        <input type="text" class="form-control form-control-sm ms-auto" id="dkHubQ" style="width:220px" placeholder="搜索 Docker Hub，如 nginx" onkeydown="if(event.key==='Enter')dkHubSearch()">
+                        <button class="btn btn-sm btn-primary waves-effect waves-light" onclick="dkHubSearch()"><i class="mdi mdi-magnify me-1"></i>搜索</button>
+                    </div>
+                    <div class="table-responsive" style="max-height:320px;overflow:auto">
+                        <table class="table table-sm table-hover align-middle mb-0" id="tblDkHub">
+                            <thead><tr><th>名称</th><th style="width:80px">Stars</th><th style="width:70px">官方</th><th>描述</th><th style="width:170px">操作</th></tr></thead>
+                            <tbody><tr><td colspan="5" class="text-center text-muted py-3">输入关键字搜索 Docker Hub 镜像</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card ws-filelist-card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <h5 class="card-title mb-0 font-size-15">本地镜像</h5>
+                        <input type="text" class="form-control form-control-sm" id="dkPullName" style="width:200px" placeholder="镜像名:tag，如 redis:7">
+                        <button class="btn btn-sm btn-primary waves-effect waves-light" onclick="dkPull()"><i class="mdi mdi-download me-1"></i>拉取</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="dkImgPrune()"><i class="mdi mdi-broom me-1"></i>清理悬空镜像</button>
+                        <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkImgBatchRm()">批量删除</button>
+                        <span class="badge badge-soft-secondary ms-auto" id="dkImgCount">-</span>
+                    </div>
+                    <div class="ws-filelist">
+                        <table class="table table-sm table-hover align-middle mb-0" id="tblDkImg">
+                            <thead><tr><th style="width:30px"><input type="checkbox" class="form-check-input" id="dkImgSelAll" onchange="dkImgToggleAll(this)"></th><th>仓库</th><th>标签</th><th>ID</th><th>大小</th><th>使用中的容器</th><th style="width:210px">操作</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <!-- 编排 -->
+            <div class="dk-sub d-none" id="dksub-compose">
+                <div class="card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <h5 class="card-title mb-0 font-size-15">编排项目</h5>
+                        <button class="btn btn-sm btn-primary waves-effect waves-light ms-auto" onclick="dkOpenCpCreate()"><i class="mdi mdi-plus me-1"></i>添加编排</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="loadDkCompose()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 col-xl-3">
+                        <div class="card"><div class="card-body p-2" style="max-height:62vh;overflow:auto"><div id="dkCpList" class="d-flex flex-column gap-1"></div></div></div>
+                    </div>
+                    <div class="col-md-8 col-xl-9">
+                        <div class="card"><div class="card-body" style="max-height:62vh;overflow:auto" id="dkCpDetail"><div class="text-muted text-center py-5">选择左侧编排项目查看详情</div></div></div>
+                    </div>
+                </div>
+            </div>
+            <!-- 网络 -->
+            <div class="dk-sub d-none" id="dksub-networks">
+                <div class="card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <h5 class="card-title mb-0 font-size-15">网络</h5>
+                        <button class="btn btn-sm btn-primary waves-effect waves-light ms-auto" onclick="dkOpenNet()"><i class="mdi mdi-plus me-1"></i>添加网络</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="dkNetPrune()"><i class="mdi mdi-broom me-1"></i>清理未用网络</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="loadDkNetworks()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    </div>
+                </div>
+                <div class="card ws-filelist-card"><div class="card-body"><div class="ws-filelist">
+                    <table class="table table-sm table-hover align-middle mb-0" id="tblDkNet">
+                        <thead><tr><th>名称</th><th>驱动</th><th>子网</th><th>网关</th><th>标签</th><th>创建时间</th><th style="width:90px">操作</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div></div></div>
+            </div>
+            <!-- 存储卷 -->
+            <div class="dk-sub d-none" id="dksub-volumes">
+                <div class="card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <h5 class="card-title mb-0 font-size-15">存储卷</h5>
+                        <button class="btn btn-sm btn-primary waves-effect waves-light ms-auto" onclick="dkOpenVol()"><i class="mdi mdi-plus me-1"></i>添加存储卷</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="dkVolPrune()"><i class="mdi mdi-broom me-1"></i>清理未用卷</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="loadDkVolumes()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    </div>
+                </div>
+                <div class="card ws-filelist-card"><div class="card-body"><div class="ws-filelist">
+                    <table class="table table-sm table-hover align-middle mb-0" id="tblDkVol">
+                        <thead><tr><th>名称</th><th>挂载点</th><th>所属容器</th><th>驱动</th><th>创建时间</th><th style="width:90px">操作</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div></div></div>
+            </div>
+            <!-- 仓库 -->
+            <div class="dk-sub d-none" id="dksub-registries">
+                <div class="card">
+                    <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                        <h5 class="card-title mb-0 font-size-15">镜像仓库</h5>
+                        <button class="btn btn-sm btn-primary waves-effect waves-light ms-auto" onclick="dkOpenReg()"><i class="mdi mdi-plus me-1"></i>添加仓库</button>
+                        <button class="btn btn-sm btn-light waves-effect" onclick="loadDkRegistries()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                    </div>
+                </div>
+                <div class="card ws-filelist-card"><div class="card-body"><div class="ws-filelist">
+                    <table class="table table-sm table-hover align-middle mb-0" id="tblDkReg">
+                        <thead><tr><th>仓库地址</th><th style="width:90px">操作</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div></div></div>
+            </div>
+            <!-- 设置 -->
+            <div class="dk-sub d-none" id="dksub-settings">
+                <div class="row g-3">
+                    <div class="col-lg-6">
+                        <div class="card"><div class="card-body">
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+                                <h5 class="card-title mb-0 font-size-15">Docker 服务</h5>
+                                <span class="badge badge-soft-secondary" id="dkSvcState">-</span>
+                                <div class="ms-auto d-flex gap-1">
+                                    <button class="btn btn-sm btn-light waves-effect" onclick="dkService('start')">启动</button>
+                                    <button class="btn btn-sm btn-light waves-effect" onclick="dkService('restart')">重启</button>
+                                    <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkService('stop')">停止</button>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="dkMirror">加速镜像（多个用英文逗号分隔）</label>
+                                <div class="d-flex gap-2">
+                                    <input type="text" class="form-control form-control-sm" id="dkMirror" placeholder="https://mirror.example.com">
+                                    <button class="btn btn-sm btn-primary waves-effect waves-light flex-shrink-0" onclick="dkSaveMirror()">保存</button>
+                                </div>
+                            </div>
+                            <div class="d-flex gap-4 flex-wrap mb-3">
+                                <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="dkSwIpv6" onchange="dkDaemonSwitch()"><label class="form-check-label font-size-13" for="dkSwIpv6">IPv6</label></div>
+                                <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="dkSwIptables" onchange="dkDaemonSwitch()"><label class="form-check-label font-size-13" for="dkSwIptables">iptables</label></div>
+                                <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="dkSwLiveRestore" onchange="dkDaemonSwitch()"><label class="form-check-label font-size-13" for="dkSwLiveRestore">live-restore</label></div>
+                            </div>
+                            <button class="btn btn-sm btn-light waves-effect" onclick="dkOpenDaemon()"><i class="mdi mdi-file-cog-outline me-1"></i>编辑 daemon.json</button>
+                            <div class="form-text">修改 daemon.json 后需重启 Docker 服务生效</div>
+                        </div></div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="card"><div class="card-body">
+                            <h5 class="card-title font-size-15">运行信息</h5>
+                            <div id="dkInfoBox" class="font-size-13"></div>
+                        </div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>

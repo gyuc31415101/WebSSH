@@ -99,6 +99,30 @@ body.ws-fullheight .page-title-row { flex: 0 0 auto; }
 .ws-ssh-row .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-scroll-list { max-height: 560px; overflow-y: auto; border-top: 1px solid var(--bs-border-color); }
 
+/* ---------------- 防火墙：满屏自适应布局 + 列表分页（无滚动条） ---------------- */
+#pane-fw.active { overflow: hidden; }
+#pane-fw > .row { flex: 1 1 auto; min-height: 0; }
+/* g-3 的垂直 gutter 会给列加 margin-top，高度需扣除否则底部分页条被裁切 */
+.fw-col { display: flex; flex-direction: column; gap: 14px; height: calc(100% - var(--bs-gutter-y, 0px)); min-height: 0; }
+.fw-col > .card { flex: 0 0 auto; }
+.fw-list-card { flex: 1 1 auto !important; min-height: 0; display: flex; flex-direction: column; }
+/* Bootstrap .card-body 默认 flex:1 1 auto，会把统计行撑高产生大片空白，固定为内容高 */
+.fw-list-card > .card-body { flex: 0 0 auto; }
+.fw-list-card > .tab-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.fw-list-card .tab-content > .tab-pane.active { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.fw-table-area { flex: 1 1 auto; min-height: 0; overflow-y: hidden; }
+.fw-log-area { flex: 1 1 auto; min-height: 0; overflow: hidden; border-top: 1px solid var(--bs-border-color); }
+.ws-pager { flex: 0 0 auto; }
+.ws-pager .btn:disabled { opacity: .4; }
+/* xxl 以下两列上下堆叠，无法一屏容纳，回退为滚动布局 */
+@media (max-width: 1399.98px) {
+  #pane-fw.active { overflow-y: auto; }
+  #pane-fw > .row { flex: 0 0 auto; }
+  .fw-col { height: auto; }
+  .fw-list-card { flex: 0 0 auto !important; }
+  .fw-table-area, .fw-log-area { overflow: visible; }
+}
+
 /* ---------------- SSH 终端 ---------------- */
 .ws-term-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ws-term-card > .card-body { flex: 1 1 auto; min-height: 0; padding: 0; position: relative; }

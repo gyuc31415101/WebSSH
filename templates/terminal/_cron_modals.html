@@ -1,0 +1,97 @@
+<!-- 计划任务表单 -->
+<div class="modal fade" id="cronModal" tabindex="-1" aria-labelledby="cronTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cronTitle">添加计划任务</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="cType">任务类型 <span class="text-danger">*</span></label>
+                            <select class="form-select" id="cType" onchange="cronTypeChange()">
+                                <option value="shell">Shell 脚本</option>
+                                <option value="get">访问 URL（GET）</option>
+                                <option value="post">访问 URL（POST）</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="cName">任务名称 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="cName" placeholder="如：每日备份">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="cKind">执行周期 <span class="text-danger">*</span></label>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <select class="form-select form-select-sm" id="cKind" style="width:120px" onchange="cronKindChange()">
+                            <option value="min">每 N 分钟</option>
+                            <option value="hour">每 N 小时</option>
+                            <option value="daily" selected>每天</option>
+                            <option value="weekly">每周</option>
+                            <option value="monthly">每月</option>
+                        </select>
+                        <input type="number" class="form-control form-control-sm" id="cEvery" style="width:80px" value="5" min="1" oninput="cronKindChange()">
+                        <select class="form-select form-select-sm" id="cWeek" style="width:100px" onchange="cronKindChange()">
+                            <option value="1">周一</option><option value="2">周二</option><option value="3">周三</option>
+                            <option value="4">周四</option><option value="5">周五</option><option value="6">周六</option>
+                            <option value="0">周日</option>
+                        </select>
+                        <input type="number" class="form-control form-control-sm" id="cMonthday" style="width:80px" value="1" min="1" max="31" oninput="cronKindChange()">
+                        <input type="number" class="form-control form-control-sm" id="cHour" style="width:80px" value="1" min="0" max="23" oninput="cronKindChange()">
+                        <span class="font-size-12 text-muted">时</span>
+                        <input type="number" class="form-control form-control-sm" id="cMin" style="width:80px" value="30" min="0" max="59" oninput="cronKindChange()">
+                        <span class="font-size-12 text-muted">分</span>
+                    </div>
+                    <div class="form-text" id="cDesc"></div>
+                </div>
+
+                <div class="mb-3" id="fContent">
+                    <label class="form-label" for="cContent">脚本内容 <span class="text-danger">*</span></label>
+                    <textarea class="form-control ws-mono" id="cContent" rows="8" placeholder="#!/bin/bash 内容，如：echo hello"></textarea>
+                    <div class="form-text">温馨提示：为保证服务器安全，请避免 shutdown、init 0、mkfs 等危险命令</div>
+                </div>
+                <div class="mb-3 d-none" id="fUrl">
+                    <label class="form-label" for="cUrl">URL <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control ws-mono" id="cUrl" placeholder="https://example.com/hook">
+                </div>
+                <div class="mb-3 d-none" id="fPost">
+                    <label class="form-label" for="cPostData">POST 数据</label>
+                    <textarea class="form-control ws-mono" id="cPostData" rows="3" placeholder="key=value&k2=v2"></textarea>
+                </div>
+
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cEnabled" checked>
+                    <label class="form-check-label" for="cEnabled">启用任务</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" onclick="closeCronForm()">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveCron()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 任务日志 / 执行输出 -->
+<div class="modal fade" id="cronLogModal" tabindex="-1" aria-labelledby="cronLogTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cronLogTitle">任务日志</h5>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto me-2" onclick="loadCronLog()">
+                    <i class="mdi mdi-refresh me-1"></i>刷新
+                </button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre class="ws-logview ws-logmodal" id="cronLogView"></pre>
+            </div>
+        </div>
+    </div>
+</div>

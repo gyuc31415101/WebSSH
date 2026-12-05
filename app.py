@@ -1731,6 +1731,7 @@ if __name__ == '__main__':
         parser.error(str(e))
     if not 1 <= port <= 65535:
         parser.error(f'端口超出范围: {port}')
+    ssh_manager.WEBSSH_PORT = port  # 安装/启用防火墙时自动放行管理端口
 
     display_host = '127.0.0.1' if host in ('0.0.0.0', '') else host
     print('=' * 50)

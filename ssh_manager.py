@@ -393,7 +393,8 @@ def get_firewall(server_id):
         return {'type': 'none', 'installed': False, 'active': False, 'rules': [],
                 'raw': out, 'note': '未检测到 ufw / firewalld / iptables', 'can_toggle': False}
     if fw_type == 'ufw':
-        active = state_line.lower().endswith('active')
+        sl = state_line.lower()
+        active = sl.endswith('active') and not sl.endswith('inactive')  # 避免 inactive 误判为运行中
         for line in raw_rules.splitlines():
             m = re.match(r'\[\s*(\d+)\]\s*(\S+)\s+(ALLOW|DENY)\s+IN\s*(.*)$', line.strip())
             if m:
@@ -458,22 +459,32 @@ def _run_checked(client, cmd, timeout=300):
         raise IOError(f'命令失败({cmd}): {err[:300] or "exit " + str(rc)}')
 
 
+# WebSSH 管理平台监听端口（app.py 启动时注入）；安装/启用防火墙时必须放行，避免锁死管理入口
+WEBSSH_PORT = 8022
+
+
+def _safe_ports(server_id):
+    """安装/启用防火墙前必须放行的端口：SSH 端口 + WebSSH 管理端口（去重）"""
+    port = int(database.get_server(server_id)['port'])
+    return list(dict.fromkeys([port, int(WEBSSH_PORT)]))
+
+
 def install_firewall(server_id):
     """未安装防火墙时自动安装并启用：apt/apk→ufw，其余→firewalld；
-    启用前先放行当前 SSH 端口，避免把自己锁在外面"""
+    启用前先放行 SSH 端口与 WebSSH 管理端口，避免把自己锁在外面"""
     if get_firewall(server_id).get('installed', True):
         raise ValueError('防火墙已安装，无需重复安装')
     pkg = _pkg_manager(server_id)
-    port = int(database.get_server(server_id)['port'])
+    ports = _safe_ports(server_id)
     if pkg in ('apt', 'apk'):
         install = ('apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y ufw'
                    if pkg == 'apt' else 'apk add ufw')
-        cmds = [install, f'ufw allow {port}/tcp', 'ufw --force enable']
+        cmds = [install] + [f'ufw allow {p}/tcp' for p in ports] + ['ufw --force enable']
     elif pkg in ('dnf', 'yum', 'zypper'):
         install = (f'{pkg} install -y firewalld' if pkg != 'zypper'
                    else 'zypper -n install firewalld')
-        cmds = [install, 'systemctl enable --now firewalld',
-                f'firewall-cmd --permanent --add-port={port}/tcp', 'firewall-cmd --reload']
+        cmds = [install, 'systemctl enable --now firewalld'] + \
+               [f'firewall-cmd --permanent --add-port={p}/tcp' for p in ports] + ['firewall-cmd --reload']
     else:
         raise IOError('无法识别包管理器（apt/dnf/yum/zypper/apk），请手动安装防火墙')
     client, _ = pool.get_client(server_id)
@@ -511,12 +522,18 @@ def firewall_action(server_id, action, port=None, proto='tcp', num=None, rule_ac
             target = 'DROP' if rule_action == 'DENY' else 'ACCEPT'
             cmds = [f'iptables -D INPUT -p {proto} --dport {port} -j {target}']
     elif action in ('enable', 'disable'):
-        if fw_type == 'ufw':
-            cmds = [f'ufw --force {action}']
-        elif fw_type == 'firewalld':
-            cmds = [f'systemctl {"start" if action == "enable" else "stop"} firewalld']
-        else:
+        if fw_type == 'iptables':
             raise ValueError('iptables 模式不支持整体启停')
+        if action == 'enable':
+            # 启用前先放行 SSH 端口与 WebSSH 管理端口，避免断开当前连接/管理入口
+            ports = _safe_ports(server_id)
+            if fw_type == 'ufw':
+                cmds = [f'ufw allow {p}/tcp' for p in ports] + ['ufw --force enable']
+            else:
+                cmds = [f'firewall-cmd --permanent --add-port={p}/tcp' for p in ports] + \
+                       ['systemctl start firewalld', 'firewall-cmd --reload']
+        else:
+            cmds = ['ufw --force disable'] if fw_type == 'ufw' else ['systemctl stop firewalld']
     else:
         raise ValueError('未知操作')
     client, _ = pool.get_client(server_id)
