@@ -49,6 +49,14 @@
                         <span id="ovSshStat" class="ws-rate ms-auto"></span>
                     </div>
                     <div id="ovSshList" class="ws-sshlist"></div>
+                    <div class="ws-pager d-flex align-items-center gap-2 px-3 py-2 border-top">
+                        <span class="font-size-12 text-muted" id="ovSshInfo">共 0 条</span>
+                        <div class="ms-auto d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="ovSshPrev" onclick="ovSshGo(-1)"><i class="mdi mdi-chevron-left"></i></button>
+                            <span class="font-size-12 ws-mono" id="ovSshPage">1/1</span>
+                            <button type="button" class="btn btn-sm btn-light waves-effect py-0" id="ovSshNext" onclick="ovSshGo(1)"><i class="mdi mdi-chevron-right"></i></button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

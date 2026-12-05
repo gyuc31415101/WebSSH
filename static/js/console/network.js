@@ -6,24 +6,50 @@
 'use strict';
 
 /* ---------------- 网络信息 ---------------- */
+let NET = null;
+const ifPg = {page: 1, size: 12};
+const portsPg = {page: 1, size: 15};
 async function loadNetwork(manual) {
   if (manual) toast('正在采集网络信息...');
   const r = await fetch(`/api/servers/${SID}/network`).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
   if (!r.ok) { toast(r.msg || '获取网络信息失败', false); return; }
-  const n = r.net;
-  document.querySelector('#tblIf tbody').innerHTML = n.ifaces.map(i => `<tr>
+  NET = r.net;
+  renderIfPage();
+  renderPortsPage();
+}
+function renderIfPage() {
+  if (!NET) return;
+  renderPaged(ifPg, NET.ifaces || [], '#ifArea', '#tblIf tbody', i => `<tr>
     <td><b>${esc(i.name)}</b></td>
     <td><span class="badge badge-soft-${i.state === 'UP' ? 'success' : 'secondary'}">${esc(i.state || '-')}</span></td>
     <td>${i.mtu ?? '-'}</td><td class="ws-mono font-size-12">${esc(i.mac || '-')}</td>
     <td class="ws-mono font-size-12">${(i.addrs || []).map(a => esc(a[0] + '/' + a[1])).join('<br>') || '-'}</td>
     <td class="text-success">${fmtSize(i.rx || 0)}</td>
-    <td class="text-primary">${fmtSize(i.tx || 0)}</td></tr>`).join('')
-    || '<tr><td colspan="7" class="text-center text-muted py-3">无数据</td></tr>';
-  document.querySelector('#tblPorts tbody').innerHTML = n.ports.map(p => `<tr>
-    <td>${esc(p.proto)}</td><td>${esc(p.state)}</td><td class="ws-mono font-size-12">${esc(p.local)}</td>
-    <td class="text-muted">${esc(p.proc || '-')}</td></tr>`).join('')
-    || '<tr><td colspan="4" class="text-center text-muted py-3">无监听端口</td></tr>';
+    <td class="text-primary">${fmtSize(i.tx || 0)}</td></tr>`,
+    '<tr><td colspan="7" class="text-center text-muted py-3">无数据</td></tr>',
+    {info: 'ifInfo', pg: 'ifPage', prev: 'ifPrev', next: 'ifNext'}, 40);
 }
+function ifGo(d) { ifPg.page += d; renderIfPage(); }
+function renderPortsPage() {
+  if (!NET) return;
+  renderPaged(portsPg, NET.ports || [], '#portsArea', '#tblPorts tbody', p => `<tr>
+    <td>${esc(p.proto)}</td><td>${esc(p.state)}</td><td class="ws-mono font-size-12">${esc(p.local)}</td>
+    <td class="text-muted">${esc(p.proc || '-')}</td></tr>`,
+    '<tr><td colspan="4" class="text-center text-muted py-3">无监听端口</td></tr>',
+    {info: 'portsInfo', pg: 'portsPage', prev: 'portsPrev', next: 'portsNext'}, 38);
+}
+function portsGo(d) { portsPg.page += d; renderPortsPage(); }
+// 网络设置/监听端口 tab 切换、配置文件展开收起后重算分页（页大小随新高度自适应）
+document.querySelectorAll('a[data-bs-toggle="tab"][href="#netTabCfg"], a[data-bs-toggle="tab"][href="#netTabPorts"]')
+  .forEach(a => a.addEventListener('shown.bs.tab', () => { renderIfPage(); renderPortsPage(); }));
+document.getElementById('ncRawBox').addEventListener('shown.bs.collapse', renderIfPage);
+document.getElementById('ncRawBox').addEventListener('hidden.bs.collapse', renderIfPage);
+let netResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!document.getElementById('pane-net').classList.contains('active')) return;
+  clearTimeout(netResizeTimer);
+  netResizeTimer = setTimeout(() => { renderIfPage(); renderPortsPage(); }, 150);
+});
 /* ---------------- 防火墙 ---------------- */
 let FW = null;
 const fwRulesPg = {page: 1, size: 12};

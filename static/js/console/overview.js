@@ -273,20 +273,29 @@ async function loadOvSsh() {
   const st = L.stats;
   document.getElementById('ovSshStat').innerHTML =
     `<span class="text-success">成功 ${st.ok}</span>&nbsp; <span class="text-danger">失败 ${st.fail}</span>`;
-  const meta = {ok: ['成功', 'success'], fail: ['失败', 'danger'], invalid: ['非法', 'warning']};
-  document.getElementById('ovSshList').innerHTML = events.slice().reverse().slice(0, 60).map(e => {
-    const [label, cls] = meta[e.type] || ['未知', 'secondary'];
+  OV_SSH = events.slice().reverse();  // 时间倒序：最新在上
+  renderOvSshPage();
+}
+// 登录日志分页：页大小随卡片可视高度自适应，列表不再出现滚动条
+const ovSshPg = {page: 1, size: 15};
+let OV_SSH = [];
+const OV_SSH_META = {ok: ['成功', 'success'], fail: ['失败', 'danger'], invalid: ['非法', 'warning']};
+function renderOvSshPage() {
+  renderPaged(ovSshPg, OV_SSH, '#ovSshList', '#ovSshList', e => {
+    const [label, cls] = OV_SSH_META[e.type] || ['未知', 'secondary'];
     const banBtn = e.type === 'ok' ? '' :
       `<button class="btn btn-sm btn-soft-danger waves-effect flex-shrink-0 py-0 ms-auto" title="永久屏蔽该 IP" onclick="banIp('${esc(e.ip)}', 'perm')"><i class="mdi mdi-shield-lock-outline"></i></button>`;
     return `<div class="ws-ssh-row"><span class="t">${esc(e.time)}</span>
       <span class="badge badge-soft-${cls} flex-shrink-0">${label}</span>
       <span class="who" title="${esc(e.user)}@${esc(e.ip)}"><b>${esc(e.user)}</b> @ ${esc(e.ip)}</span>${banBtn}</div>`;
-  }).join('') || '<div class="text-muted p-3 font-size-13">无 SSH 认证记录</div>';
+  }, '<div class="text-muted p-3 font-size-13">无 SSH 认证记录</div>',
+    {info: 'ovSshInfo', pg: 'ovSshPage', prev: 'ovSshPrev', next: 'ovSshNext'}, 31);
 }
+function ovSshGo(d) { ovSshPg.page += d; renderOvSshPage(); }
 
 // 主题（明/暗、侧边栏配色）切换后重绘图表，保证配色跟随 Minia 主题
 new MutationObserver(() => { if (OV) drawOvChart(); })
   .observe(document.body, {attributes: true, attributeFilter: ['data-bs-theme']});
 
-// 窗口尺寸变化时重绘总览图表
-window.addEventListener('resize', () => { if (OV) drawOvChart(); });
+// 窗口尺寸变化时重绘总览图表并重算登录日志分页
+window.addEventListener('resize', () => { if (OV) drawOvChart(); renderOvSshPage(); });
