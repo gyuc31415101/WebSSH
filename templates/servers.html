@@ -5,10 +5,22 @@
 {% block menu %}
 <li class="menu-title">管理</li>
 
-<li>
+<li class="mm-active">
     <a href="{{ url_for('index') }}">
         <i class="mdi mdi-server-network"></i>
         <span>服务器列表</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('batch_page') }}">
+        <i class="mdi mdi-console-network-outline"></i>
+        <span>批量执行</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('audit_page') }}">
+        <i class="mdi mdi-clipboard-text-clock-outline"></i>
+        <span>操作审计</span>
     </a>
 </li>
 {% endblock %}
@@ -34,35 +46,111 @@
 </div>
 <!-- end page title -->
 
+<!-- 仪表盘汇总卡 -->
+<div class="row g-3 mb-1" id="sumCards">
+    <div class="col-6 col-xl-3">
+        <div class="card ws-sum-card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="avatar-sm flex-shrink-0"><span class="avatar-title bg-primary bg-opacity-25 rounded-circle">
+                    <i class="mdi mdi-server-network text-primary font-size-20"></i>
+                </span></span>
+                <div class="overflow-hidden">
+                    <div class="text-muted font-size-12">服务器总数</div>
+                    <div class="fs-4 fw-bold" id="sumTotal">{{ servers|length }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="card ws-sum-card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="avatar-sm flex-shrink-0"><span class="avatar-title bg-success bg-opacity-25 rounded-circle">
+                    <i class="mdi mdi-check-circle-outline text-success font-size-20"></i>
+                </span></span>
+                <div class="overflow-hidden">
+                    <div class="text-muted font-size-12">在线</div>
+                    <div class="fs-4 fw-bold text-success" id="sumOnline">-</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="card ws-sum-card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="avatar-sm flex-shrink-0"><span class="avatar-title bg-danger bg-opacity-25 rounded-circle">
+                    <i class="mdi mdi-alert-circle-outline text-danger font-size-20"></i>
+                </span></span>
+                <div class="overflow-hidden">
+                    <div class="text-muted font-size-12">离线</div>
+                    <div class="fs-4 fw-bold text-danger" id="sumOffline">-</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="card ws-sum-card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="avatar-sm flex-shrink-0"><span class="avatar-title bg-warning bg-opacity-25 rounded-circle">
+                    <i class="mdi mdi-chart-line text-warning font-size-20"></i>
+                </span></span>
+                <div class="overflow-hidden">
+                    <div class="text-muted font-size-12">平均 CPU / 内存</div>
+                    <div class="fs-6 fw-bold ws-mono mt-1" id="sumAvg">- / -</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="row">
     <div class="col-12">
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
             <button type="button" class="btn btn-primary waves-effect waves-light" onclick="openForm()">
                 <i class="mdi mdi-plus me-1"></i>添加服务器
             </button>
             <button type="button" class="btn btn-light waves-effect" onclick="testAll()">
                 <i class="mdi mdi-refresh me-1"></i>全部检测
             </button>
+            <button type="button" class="btn btn-light waves-effect" onclick="location.href='/api/servers/export'">
+                <i class="mdi mdi-export me-1"></i>导出
+            </button>
+            <label class="btn btn-light waves-effect mb-0">
+                <i class="mdi mdi-import me-1"></i>导入
+                <input type="file" id="importFile" accept=".json,application/json" hidden>
+            </label>
+            <div class="input-group input-group-sm ms-auto" style="max-width:260px">
+                <span class="input-group-text"><i class="mdi mdi-magnify"></i></span>
+                <input type="text" class="form-control" id="srvSearch" placeholder="搜索名称 / 主机 / 备注" oninput="applyFilter()">
+            </div>
         </div>
+        <div class="d-flex flex-wrap gap-2 mt-2" id="groupChips"></div>
     </div>
 </div>
 
 {% if servers %}
-<div class="row">
+<div class="row" id="serverCards">
     {% for s in servers %}
-    <div class="col-xl-4 col-md-6">
+    <div class="col-xl-4 col-md-6 srv-item" data-group="{{ s.group_name or '' }}"
+         data-search="{{ (s.name ~ ' ' ~ s.host ~ ' ' ~ (s.remark or '')) | lower }}">
         <div class="card ws-hover" id="card-{{ s.id }}">
             <div class="card-body">
                 <div class="d-flex align-items-start">
                     <div class="flex-grow-1 overflow-hidden">
-                        <h5 class="font-size-16 text-truncate mb-1">{{ s.name }}</h5>
+                        <h5 class="font-size-16 text-truncate mb-1">{{ s.name }}
+                            {% if s.group_name %}<span class="badge badge-soft-info font-size-11 align-middle ms-1">{{ s.group_name }}</span>{% endif %}
+                        </h5>
                         <p class="text-muted font-size-13 ws-mono mb-0">{{ s.username }}@{{ s.host }}:{{ s.port }}</p>
                     </div>
-                    <div class="flex-shrink-0 ms-2">
+                    <div class="flex-shrink-0 ms-2 text-end">
                         <span class="badge badge-soft-secondary" id="badge-{{ s.id }}">未检测</span>
+                        {% if s.need_cred %}<div><span class="badge badge-soft-warning font-size-11 mt-1">待补凭据</span></div>{% endif %}
                     </div>
                 </div>
-                <p class="text-muted font-size-13 mt-3 mb-0 ws-remark">{{ s.remark or '暂无备注' }}</p>
+                <div class="d-flex align-items-center gap-2 mt-2 ws-mini-stat">
+                    <span class="font-size-12 text-muted ws-mono" id="mini-{{ s.id }}">采样中...</span>
+                    <span class="ms-auto ws-spark" id="spark-{{ s.id }}"></span>
+                </div>
+                <p class="text-muted font-size-13 mt-2 mb-0 ws-remark">{{ s.remark or '暂无备注' }}</p>
                 <div class="d-flex flex-wrap gap-2 mt-3">
                     <a class="btn btn-primary btn-sm waves-effect waves-light" href="{{ url_for('server_page', sid=s.id) }}">
                         <i class="mdi mdi-console-line me-1"></i>管理控制台
@@ -97,7 +185,7 @@
 {% block scripts %}
 <!-- 添加/编辑服务器 -->
 <div class="modal fade" id="serverModal" tabindex="-1" aria-labelledby="formTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="formTitle">添加服务器</h5>
@@ -132,17 +220,46 @@
                         </div>
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label class="form-label" for="f_pass">登录密码 <span class="text-danger" id="pwdStar">*</span></label>
-                                <input type="password" class="form-control" id="f_pass" placeholder="密码认证">
+                                <label class="form-label" for="f_group">分组</label>
+                                <input type="text" class="form-control" id="f_group" list="groupList" placeholder="如：生产环境">
+                                <datalist id="groupList"></datalist>
                             </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label d-block">认证方式</label>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="f_auth" id="f_auth_pwd" value="password" checked onchange="authChange()">
+                            <label class="form-check-label" for="f_auth_pwd">密码</label>
+                        </div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="f_auth" id="f_auth_key" value="key" onchange="authChange()">
+                            <label class="form-check-label" for="f_auth_key">SSH 私钥</label>
+                        </div>
+                    </div>
+                    <div class="mb-3" id="pwdBox">
+                        <label class="form-label" for="f_pass">登录密码 <span class="text-danger" id="pwdStar">*</span></label>
+                        <input type="password" class="form-control" id="f_pass" placeholder="密码认证">
+                    </div>
+                    <div id="keyBox" class="d-none">
+                        <div class="mb-3">
+                            <label class="form-label" for="f_key">私钥内容 <span class="text-danger" id="keyStar">*</span></label>
+                            <textarea class="form-control ws-mono font-size-12" id="f_key" rows="5" spellcheck="false"
+                                      placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="f_keypass">私钥口令（passphrase，可选）</label>
+                            <input type="password" class="form-control" id="f_keypass" placeholder="无口令留空">
                         </div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="f_remark">备注</label>
                         <input type="text" class="form-control" id="f_remark" placeholder="可选">
                     </div>
+                    <div id="formTestResult" class="d-none alert py-2 px-3 mb-0 font-size-13"></div>
                 </div>
                 <div class="modal-footer">
+                    <button type="button" class="btn btn-soft-success waves-effect me-auto" id="formTestBtn" onclick="testForm()"><i class="mdi mdi-lan-connect me-1"></i>测试连接</button>
                     <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
                     <button type="submit" class="btn btn-primary waves-effect waves-light" id="formSubmitBtn">保存</button>
                 </div>
@@ -155,38 +272,103 @@
 const SERVERS = {{ servers | tojson }};
 let editId = null;
 let serverModal = null;
+let curGroup = '';
 
 function srvModal() {
     serverModal = serverModal || new bootstrap.Modal(document.getElementById('serverModal'));
     return serverModal;
 }
 
+function authChange() {
+    const isKey = document.getElementById('f_auth_key').checked;
+    document.getElementById('pwdBox').classList.toggle('d-none', isKey);
+    document.getElementById('keyBox').classList.toggle('d-none', !isKey);
+}
+
 function openForm(id) {
     editId = id || null;
     document.getElementById('formTitle').textContent = id ? '编辑服务器' : '添加服务器';
     document.getElementById('pwdStar').style.display = id ? 'none' : '';
+    document.getElementById('keyStar').style.display = id ? 'none' : '';
     const s = id ? SERVERS.find(x => x.id === id) : null;
     document.getElementById('f_name').value = s ? s.name : '';
     document.getElementById('f_host').value = s ? s.host : '';
     document.getElementById('f_port').value = s ? s.port : 22;
     document.getElementById('f_user').value = s ? s.username : '';
+    document.getElementById('f_group').value = s ? (s.group_name || '') : '';
     document.getElementById('f_pass').value = '';
     document.getElementById('f_pass').placeholder = s ? '留空表示不修改密码' : '密码认证';
+    document.getElementById('f_key').value = '';
+    document.getElementById('f_key').placeholder = s ? '留空表示不修改私钥' : '-----BEGIN OPENSSH PRIVATE KEY-----';
+    document.getElementById('f_keypass').value = '';
     document.getElementById('f_remark').value = s ? (s.remark || '') : '';
+    const isKey = s && s.auth_type === 'key';
+    document.getElementById('f_auth_key').checked = !!isKey;
+    document.getElementById('f_auth_pwd').checked = !isKey;
+    authChange();
+    document.getElementById('formTestResult').className = 'd-none alert py-2 px-3 mb-0 font-size-13';
+    // 分组候选
+    document.getElementById('groupList').innerHTML =
+        [...new Set(SERVERS.map(x => x.group_name).filter(Boolean))]
+            .map(g => `<option value="${esc(g)}">`).join('');
     srvModal().show();
 }
 function closeForm() { srvModal().hide(); }
 
+async function testForm() {
+    const host = document.getElementById('f_host').value.trim();
+    const user = document.getElementById('f_user').value.trim();
+    if (!host || !user) { toast('请先填写主机地址和登录用户名', false); return; }
+    const isKey = document.getElementById('f_auth_key').checked;
+    const btn = document.getElementById('formTestBtn');
+    const box = document.getElementById('formTestResult');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>测试中...';
+    box.className = 'd-none alert py-2 px-3 mb-0 font-size-13';
+    const body = {
+        id: editId,
+        host, port: +document.getElementById('f_port').value, username: user,
+        auth_type: isKey ? 'key' : 'password',
+        password: document.getElementById('f_pass').value,
+        private_key: document.getElementById('f_key').value.trim(),
+        key_passphrase: document.getElementById('f_keypass').value,
+    };
+    let r;
+    try {
+        const resp = await fetch('/api/servers/test', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body),
+        });
+        const ct = resp.headers.get('content-type') || '';
+        r = ct.includes('application/json') ? await resp.json()
+            : {ok: false, msg: `服务响应异常（HTTP ${resp.status}）：后端路由不存在，通常是服务进程仍为旧代码，请重启 WebSSH 服务后重试`};
+    } catch (e) { r = {ok: false, msg: e.message}; }
+    btn.disabled = false;
+    btn.innerHTML = '<i class="mdi mdi-lan-connect me-1"></i>测试连接';
+    box.className = 'alert py-2 px-3 mb-0 font-size-13 alert-' + (r.ok ? 'success' : 'danger');
+    box.innerHTML = r.ok
+        ? '<i class="mdi mdi-check-circle-outline me-1"></i>连接成功' +
+          (r.info ? ' · <span class="ws-mono">' + esc(r.info) + '</span>' : '')
+        : '<i class="mdi mdi-alert-circle-outline me-1"></i>' + esc(r.msg || '连接失败');
+}
+
 async function submitForm(ev) {
     ev.preventDefault();
+    const isKey = document.getElementById('f_auth_key').checked;
     const pass = document.getElementById('f_pass').value;
-    if (!editId && !pass) { toast('请填写登录密码', false); return false; }
+    const key = document.getElementById('f_key').value.trim();
+    if (!editId && !isKey && !pass) { toast('请填写登录密码', false); return false; }
+    if (!editId && isKey && !key) { toast('请粘贴私钥内容', false); return false; }
     const body = {
         name: document.getElementById('f_name').value.trim(),
         host: document.getElementById('f_host').value.trim(),
         port: +document.getElementById('f_port').value,
         username: document.getElementById('f_user').value.trim(),
+        auth_type: isKey ? 'key' : 'password',
         password: pass,
+        private_key: key,
+        key_passphrase: document.getElementById('f_keypass').value,
+        group_name: document.getElementById('f_group').value.trim(),
         remark: document.getElementById('f_remark').value.trim(),
     };
     const url = editId ? '/api/servers/' + editId : '/api/servers';
@@ -211,6 +393,7 @@ async function delServer(id, name) {
 
 async function testConn(id) {
     const badge = document.getElementById('badge-' + id);
+    badge.dataset.probing = '1';
     badge.className = 'badge badge-soft-warning'; badge.textContent = '连接中...';
     try {
         const resp = await fetch('/api/servers/' + id + '/test', {method: 'POST'});
@@ -221,10 +404,78 @@ async function testConn(id) {
     } catch (e) {
         badge.className = 'badge badge-soft-danger'; badge.textContent = '离线';
     }
+    delete badge.dataset.probing;
 }
 function testAll() { SERVERS.forEach(s => testConn(s.id)); }
 
-// 进入页面自动检测所有服务器在线状态
-window.addEventListener('load', testAll);
+/* ---------------- 分组 / 搜索过滤 ---------------- */
+function renderGroupChips() {
+    const groups = [...new Set(SERVERS.map(s => s.group_name || ''))];
+    const el = document.getElementById('groupChips');
+    if (groups.length <= 1 && !groups[0]) { el.innerHTML = ''; return; }
+    el.innerHTML = ['', ...groups.filter(Boolean)].map(g =>
+        `<button type="button" class="btn btn-sm ${curGroup === g ? 'btn-primary' : 'btn-light'} waves-effect py-0 font-size-12"
+            onclick="curGroup='${esc(g)}';renderGroupChips();applyFilter()">${g ? esc(g) : '全部'}</button>`).join('');
+}
+function applyFilter() {
+    const q = document.getElementById('srvSearch').value.trim().toLowerCase();
+    document.querySelectorAll('.srv-item').forEach(el => {
+        const okG = !curGroup || el.dataset.group === curGroup;
+        const okQ = !q || el.dataset.search.includes(q);
+        el.style.display = (okG && okQ) ? '' : 'none';
+    });
+}
+
+/* ---------------- 导入 ---------------- */
+document.getElementById('importFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const fd = new FormData();
+    fd.append('file', f);
+    const r = await fetch('/api/servers/import', {method: 'POST', body: fd})
+        .then(x => x.json()).catch(err => ({ok: false, msg: err.message}));
+    toast(r.msg || (r.ok ? '导入完成' : '导入失败'), r.ok);
+    if (r.ok) setTimeout(() => location.reload(), 800);
+});
+
+/* ---------------- 仪表盘汇总 + 迷你趋势 ---------------- */
+function sparkSvg(vals) {
+    if (!vals || vals.length < 2) return '';
+    const w = 90, h = 24;
+    const max = Math.max(100, ...vals);
+    const pts = vals.map((v, i) => `${(w * i / (vals.length - 1)).toFixed(1)},${(h - 2 - (h - 4) * v / max).toFixed(1)}`).join(' ');
+    const last = vals[vals.length - 1];
+    const col = last < 60 ? '#2AB57D' : last <= 80 ? '#F1B44C' : '#FD625E';
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`;
+}
+async function loadSummary() {
+    const r = await fetch('/api/stats/summary').then(x => x.json()).catch(() => ({ok: false}));
+    if (!r.ok) return;
+    document.getElementById('sumTotal').textContent = r.total;
+    document.getElementById('sumOnline').textContent = r.online;
+    document.getElementById('sumOffline').textContent = r.offline;
+    document.getElementById('sumAvg').textContent = `${r.avg_cpu}% / ${r.avg_mem}%`;
+    r.servers.forEach(it => {
+        const mini = document.getElementById('mini-' + it.id);
+        const spark = document.getElementById('spark-' + it.id);
+        const badge = document.getElementById('badge-' + it.id);
+        if (mini) mini.textContent = it.cpu === null ? '等待采样...' :
+            `CPU ${it.cpu}% · 内存 ${it.mem}% · 磁盘 ${it.disk}%`;
+        if (spark) spark.innerHTML = sparkSvg(it.spark);
+        // 徽章与汇总卡统一口径，手动探测期间不覆盖
+        if (badge && !badge.dataset.probing) {
+            badge.className = 'badge badge-soft-' + (it.online ? 'success' : 'danger');
+            badge.textContent = it.online ? '在线' : '离线';
+        }
+    });
+}
+
+// 进入页面由汇总轮询统一驱动在线状态，手动“全部检测”仍走实时探测
+window.addEventListener('load', () => {
+    renderGroupChips();
+    loadSummary();
+    setInterval(loadSummary, 10000);
+});
 </script>
 {% endblock %}

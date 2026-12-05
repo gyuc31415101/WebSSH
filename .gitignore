@@ -10,6 +10,9 @@ venv/
 *.sqlite
 *.sqlite3
 
+# 凭据加密密钥
+webssh.key
+
 # 日志
 *.log
 server.err

@@ -1,9 +1,14 @@
 """WebSSH - 多服务器 SSH Web 管理平台"""
+import io
+import json
 import logging
 import os
 import queue
 import threading
+import time
+from datetime import timedelta
 
+import pyotp
 from flask import (Flask, render_template, request, redirect, url_for, session,
                    jsonify, Response, stream_with_context)
 from flask_sock import Sock
@@ -16,6 +21,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('WEBSSH_SECRET', 'webssh-dev-secret-change-me')
 app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 上传上限 500MB
 app.config['TEMPLATES_AUTO_RELOAD'] = True  # 模板修改无需重启
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
 sock = Sock(app)
 
 # 请求日志落盘，便于排查上传等接口问题
@@ -46,6 +52,36 @@ def login_required(fn):
     return wrapper
 
 
+def _audit(action, target='', detail=''):
+    database.audit(session.get('username') or session.get('pending_2fa') or '-',
+                   request.remote_addr or '-', action, target, detail)
+
+
+def _strip_creds(s):
+    s['need_cred'] = not (s.get('password') or s.get('private_key'))
+    for k in ('password', 'private_key', 'key_passphrase'):
+        s.pop(k, None)
+    return s
+
+
+def _friendly_ssh_err(msg):
+    """把 paramiko 原始报错翻译成可操作的中文提示"""
+    m = str(msg)
+    if 'protocol banner' in m:
+        return ('TCP 已连通但对方立即断开、未返回 SSH banner：与账号密码无关。'
+                '常见原因：目标机 sshd 未运行/未监听该端口、本机出口 IP 被 hosts.deny / fail2ban / '
+                'OpenSSH 惩罚机制拦截、或云防火墙/安全组拦截。可先从云控制台 VNC 登录检查 sshd')
+    if 'Authentication failed' in m:
+        return '认证失败：请核对用户名、密码或私钥'
+    if 'timed out' in m or 'Timeout' in m:
+        return '连接超时：请检查安全组/防火墙是否放行该端口'
+    if 'refused' in m:
+        return '连接被拒绝：目标端口无服务监听'
+    if 'No route to host' in m or 'Network is unreachable' in m:
+        return '网络不可达：请检查地址与路由'
+    return m
+
+
 # ---------------- 页面 ----------------
 
 @app.route('/')
@@ -54,7 +90,7 @@ def index():
         return redirect(url_for('login'))
     servers = database.list_servers()
     for s in servers:
-        s.pop('password', None)
+        _strip_creds(s)
     return render_template('servers.html', servers=servers, username=session['username'])
 
 
@@ -64,11 +100,28 @@ def server_page(sid):
     server = database.get_server(sid)
     if server is None:
         return redirect(url_for('index'))
-    server.pop('password', None)
+    for k in ('password', 'private_key', 'key_passphrase'):
+        server.pop(k, None)
     return render_template('terminal.html', server=server, username=session['username'])
 
 
+@app.route('/audit')
+@login_required
+def audit_page():
+    page = request.args.get('page', 1, type=int)
+    cur_user = request.args.get('user', '')
+    cur_action = request.args.get('action', '')
+    data = database.list_audit(cur_user or None, cur_action or None, page)
+    return render_template('audit.html', username=session['username'], page=page,
+                           cur_user=cur_user, cur_action=cur_action, **data)
+
+
 # ---------------- 登录 / 账户 ----------------
+
+_login_fails = {}  # (username, ip) -> [失败次数, 锁定截止 ts]
+LOGIN_MAX_FAILS = 5
+LOGIN_LOCK_SECS = 900
+
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -76,11 +129,52 @@ def login():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
+        ip = request.remote_addr or '-'
+        key = (username, ip)
+        rec = _login_fails.get(key)
+        now = time.time()
+        if rec and rec[1] > now:
+            error = f'失败次数过多，账户已锁定，请 {int((rec[1] - now) / 60) + 1} 分钟后再试'
+            return render_template('login.html', error=error)
         if database.verify_login(username, password):
+            _login_fails.pop(key, None)
+            user = database.get_user(username)
+            if user and user.get('totp_secret'):
+                session['pending_2fa'] = username
+                return redirect(url_for('login_2fa'))
             session['username'] = username
+            session.permanent = True
+            _audit('登录', username)
             return redirect(url_for('index'))
-        error = '用户名或密码错误'
+        cnt = (rec[0] if rec else 0) + 1
+        if cnt >= LOGIN_MAX_FAILS:
+            _login_fails[key] = [0, now + LOGIN_LOCK_SECS]
+            error = f'用户名或密码错误，已连续失败 {cnt} 次，锁定 15 分钟'
+        else:
+            _login_fails[key] = [cnt, 0]
+            error = f'用户名或密码错误（剩余 {LOGIN_MAX_FAILS - cnt} 次尝试机会）'
+        database.audit(username or '-', ip, '登录失败', username, f'第 {cnt} 次失败')
     return render_template('login.html', error=error)
+
+
+@app.route('/login/2fa', methods=['GET', 'POST'])
+def login_2fa():
+    username = session.get('pending_2fa')
+    if not username:
+        return redirect(url_for('login'))
+    error = None
+    if request.method == 'POST':
+        code = request.form.get('code', '').strip()
+        user = database.get_user(username)
+        if user and user.get('totp_secret') and \
+                pyotp.TOTP(user['totp_secret']).verify(code, valid_window=1):
+            session.pop('pending_2fa', None)
+            session['username'] = username
+            session.permanent = True
+            _audit('登录', username, '两步验证通过')
+            return redirect(url_for('index'))
+        error = '验证码错误，请重试'
+    return render_template('twofa.html', error=error, username=username)
 
 
 @app.route('/logout')
@@ -95,7 +189,64 @@ def change_password():
     data = request.get_json(silent=True) or {}
     ok = database.change_password(session['username'],
                                   data.get('old', ''), data.get('new', ''))
+    if ok:
+        _audit('修改密码', session['username'])
     return jsonify({'ok': ok, 'msg': '修改成功' if ok else '原密码错误'})
+
+
+# ---------------- 两步验证（TOTP） ----------------
+
+@app.route('/api/2fa/status')
+@login_required
+def api_2fa_status():
+    user = database.get_user(session['username'])
+    return jsonify({'ok': True, 'enabled': bool(user and user.get('totp_secret'))})
+
+
+@app.route('/api/2fa/setup', methods=['POST'])
+@login_required
+def api_2fa_setup():
+    import qrcode
+    import qrcode.image.svg
+    secret = pyotp.random_base32()
+    session['totp_pending'] = secret
+    uri = pyotp.TOTP(secret).provisioning_uri(name=session['username'], issuer_name='WebSSH')
+    img = qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathImage)
+    buf = io.BytesIO()
+    img.save(buf)
+    return jsonify({'ok': True, 'secret': secret, 'uri': uri,
+                    'svg': buf.getvalue().decode('utf-8')})
+
+
+@app.route('/api/2fa/enable', methods=['POST'])
+@login_required
+def api_2fa_enable():
+    d = request.get_json(silent=True) or {}
+    secret = session.get('totp_pending')
+    if not secret:
+        return jsonify({'ok': False, 'msg': '请先获取二维码'})
+    if not pyotp.TOTP(secret).verify(d.get('code', '').strip(), valid_window=1):
+        return jsonify({'ok': False, 'msg': '验证码错误'})
+    database.set_totp_secret(session['username'], secret)
+    session.pop('totp_pending', None)
+    _audit('启用两步验证', session['username'])
+    return jsonify({'ok': True, 'msg': '两步验证已启用，下次登录需验证码'})
+
+
+@app.route('/api/2fa/disable', methods=['POST'])
+@login_required
+def api_2fa_disable():
+    d = request.get_json(silent=True) or {}
+    username = session['username']
+    user = database.get_user(username)
+    if not database.verify_login(username, d.get('password', '')):
+        return jsonify({'ok': False, 'msg': '密码错误'})
+    if not user.get('totp_secret') or \
+            not pyotp.TOTP(user['totp_secret']).verify(d.get('code', '').strip(), valid_window=1):
+        return jsonify({'ok': False, 'msg': '验证码错误'})
+    database.set_totp_secret(username, '')
+    _audit('关闭两步验证', username)
+    return jsonify({'ok': True, 'msg': '两步验证已关闭'})
 
 
 # ---------------- 服务器 CRUD ----------------
@@ -104,13 +255,53 @@ def change_password():
 @login_required
 def api_add_server():
     d = request.get_json(silent=True) or {}
-    required = ('name', 'host', 'port', 'username', 'password')
+    auth_type = d.get('auth_type', 'password')
+    required = ['name', 'host', 'port', 'username']
+    required.append('private_key' if auth_type == 'key' else 'password')
     missing = [k for k in required if not str(d.get(k, '')).strip()]
     if missing:
         return jsonify({'ok': False, 'msg': '缺少必填字段: ' + ','.join(missing)}), 400
     sid = database.add_server(d['name'], d['host'], d['port'], d['username'],
-                              d['password'], d.get('remark', ''))
+                              d.get('password', ''), d.get('remark', ''),
+                              auth_type=auth_type, private_key=d.get('private_key', ''),
+                              key_passphrase=d.get('key_passphrase', ''),
+                              group_name=d.get('group_name', ''))
+    _audit('添加服务器', d['name'], f"{d['host']}:{d['port']} auth={auth_type}")
+    threading.Thread(target=_collect_stats, args=(sid,), daemon=True).start()
     return jsonify({'ok': True, 'id': sid})
+
+
+@app.route('/api/servers/test', methods=['POST'])
+@login_required
+def api_test_params():
+    """用表单当前参数测试连通性（无需先保存）；编辑时凭据留空则复用已存值"""
+    d = request.get_json(silent=True) or {}
+    base = database.get_server(d.get('id')) if d.get('id') else None
+    auth_type = d.get('auth_type') or (base or {}).get('auth_type', 'password')
+    server = {
+        'host': (d.get('host') or (base or {}).get('host', '')).strip(),
+        'port': d.get('port') or (base or {}).get('port', 22),
+        'username': (d.get('username') or (base or {}).get('username', '')).strip(),
+        'auth_type': auth_type,
+        'password': d.get('password') or (base or {}).get('password', ''),
+        'private_key': d.get('private_key') or (base or {}).get('private_key', ''),
+        'key_passphrase': d.get('key_passphrase') or (base or {}).get('key_passphrase', ''),
+    }
+    if not server['host'] or not server['username']:
+        return jsonify({'ok': False, 'msg': '请先填写主机地址和登录用户名'})
+    try:
+        server['port'] = int(server['port'])
+    except (TypeError, ValueError):
+        return jsonify({'ok': False, 'msg': '端口格式非法'})
+    if auth_type == 'key' and not server['private_key']:
+        return jsonify({'ok': False, 'msg': '请先粘贴私钥内容（编辑时留空可复用已存私钥）'})
+    if auth_type != 'key' and not server['password']:
+        return jsonify({'ok': False, 'msg': '请先填写登录密码（编辑时留空可复用已存密码）'})
+    try:
+        ok, msg, info = pool.probe(server)
+        return jsonify({'ok': ok, 'msg': msg, 'info': info})
+    except Exception as e:
+        return jsonify({'ok': False, 'msg': _friendly_ssh_err(e)})
 
 
 @app.route('/api/servers/<int:sid>', methods=['PUT'])
@@ -120,8 +311,11 @@ def api_update_server(sid):
     if not database.get_server(sid):
         return jsonify({'ok': False, 'msg': '服务器不存在'}), 404
     database.update_server(sid, d.get('name'), d.get('host'), d.get('port', 22),
-                           d.get('username'), d.get('password', ''), d.get('remark', ''))
+                           d.get('username'), d.get('password', ''), d.get('remark', ''),
+                           auth_type=d.get('auth_type'), private_key=d.get('private_key'),
+                           key_passphrase=d.get('key_passphrase'), group_name=d.get('group_name'))
     pool.drop(sid)  # 信息变更，丢弃旧连接
+    _audit('编辑服务器', sid, d.get('name', ''))
     return jsonify({'ok': True})
 
 
@@ -130,14 +324,54 @@ def api_update_server(sid):
 def api_delete_server(sid):
     pool.drop(sid)
     database.delete_server(sid)
+    _audit('删除服务器', sid)
     return jsonify({'ok': True})
+
+
+@app.route('/api/servers/export')
+@login_required
+def api_export_servers():
+    servers = database.list_servers()
+    fields = ('name', 'host', 'port', 'username', 'remark', 'group_name', 'auth_type')
+    data = [{k: s.get(k, '') for k in fields} for s in servers]
+    _audit('导出配置', f'{len(data)} 台（不含凭据）')
+    return Response(json.dumps(data, ensure_ascii=False, indent=2),
+                    mimetype='application/json',
+                    headers={'Content-Disposition': "attachment; filename*=UTF-8''webssh_servers.json"})
+
+
+@app.route('/api/servers/import', methods=['POST'])
+@login_required
+def api_import_servers():
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return jsonify({'ok': False, 'msg': '未选择文件'}), 400
+    try:
+        data = json.loads(f.read().decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return jsonify({'ok': False, 'msg': 'JSON 解析失败'}), 400
+    if not isinstance(data, list):
+        return jsonify({'ok': False, 'msg': '格式错误：需为服务器数组'}), 400
+    n = 0
+    for it in data:
+        if not isinstance(it, dict) or not it.get('name') or not it.get('host'):
+            continue
+        database.add_server(str(it['name']), str(it['host']), it.get('port', 22),
+                            it.get('username', 'root'), '', it.get('remark', ''),
+                            auth_type=it.get('auth_type', 'password'),
+                            group_name=it.get('group_name', ''))
+        n += 1
+    _audit('导入配置', f'{n} 台（待补凭据）')
+    return jsonify({'ok': True, 'count': n, 'msg': f'已导入 {n} 台，请编辑补全密码/私钥'})
 
 
 @app.route('/api/servers/<int:sid>/test', methods=['POST'])
 @login_required
 def api_test_server(sid):
     ok, msg = pool.test(sid)
-    return jsonify({'ok': ok, 'msg': msg})
+    if ok:
+        _mark_seen(sid)
+    return jsonify({'ok': ok, 'msg': msg if ok else _friendly_ssh_err(msg)})
 
 
 # ---------------- WebSocket 终端 ----------------
@@ -151,10 +385,11 @@ def ws_terminal(ws, sid):
     try:
         chan, server = ssh_manager.open_shell(sid)
     except Exception as e:
-        ws.send(f'\r\n\x1b[31m连接失败: {e}\x1b[0m\r\n')
+        ws.send(f'\r\n\x1b[31m连接失败: {_friendly_ssh_err(e)}\x1b[0m\r\n')
         ws.close()
         return
     ws.send(f'\x1b[32m已连接 {server["username"]}@{server["host"]}:{server["port"]}\x1b[0m\r\n')
+    _mark_seen(sid)
 
     stop = threading.Event()
     out_q = queue.Queue()
@@ -283,6 +518,7 @@ def api_save_file(sid):
     if binary:
         return jsonify({'ok': False, 'msg': '二进制文件不支持在线编辑'}), 400
     written = ssh_manager.write_file(sid, d['path'], d.get('content', ''))
+    _audit('保存文件', sid, d['path'])
     return jsonify({'ok': True, 'size': written, 'msg': f'已保存（{written} 字节）'})
 
 
@@ -296,6 +532,7 @@ def api_copy(sid):
     if d['from'] == d['to']:
         return jsonify({'ok': False, 'msg': '源与目标相同'}), 400
     ssh_manager.copy_path(sid, d['from'], d['to'], bool(d.get('is_dir')))
+    _audit('复制文件', sid, f"{d['from']} -> {d['to']}")
     return jsonify({'ok': True, 'msg': f"已复制到 {d['to']}"})
 
 
@@ -336,6 +573,7 @@ def api_upload(sid):
         return jsonify({'ok': False, 'msg': '未选择文件'}), 400
     remote_path, written = ssh_manager.upload_file(sid, f.stream, remote_dir, f.filename)
     _err_logger.info(f'upload ok sid={sid} path={remote_path} size={written}')
+    _audit('上传文件', sid, f'{remote_path} ({written}B)')
     return jsonify({'ok': True, 'path': remote_path, 'size': written,
                     'msg': f'已上传到 {remote_path}（{written} 字节）'})
 
@@ -346,6 +584,7 @@ def api_upload(sid):
 def api_mkdir(sid):
     d = request.get_json(silent=True) or {}
     ssh_manager.mkdir(sid, d.get('path'))
+    _audit('新建目录', sid, d.get('path', ''))
     return jsonify({'ok': True})
 
 
@@ -355,6 +594,7 @@ def api_mkdir(sid):
 def api_delete_path(sid):
     d = request.get_json(silent=True) or {}
     ssh_manager.remove(sid, d.get('path'), bool(d.get('is_dir')))
+    _audit('删除文件', sid, d.get('path', ''))
     return jsonify({'ok': True})
 
 
@@ -364,7 +604,85 @@ def api_delete_path(sid):
 def api_rename(sid):
     d = request.get_json(silent=True) or {}
     ssh_manager.rename(sid, d.get('from'), d.get('to'))
+    _audit('重命名/移动', sid, f"{d.get('from')} -> {d.get('to')}")
     return jsonify({'ok': True})
+
+
+# ---------------- 文件增强：压缩 / 解压 / 权限 / 搜索 / 预览 ----------------
+
+@app.route('/api/servers/<int:sid>/compress', methods=['POST'])
+@login_required
+@_wrap
+def api_compress(sid):
+    d = request.get_json(silent=True) or {}
+    paths, name = d.get('paths') or [], (d.get('name') or '').strip()
+    fmt = d.get('fmt', 'tar')
+    if not paths or not name:
+        return jsonify({'ok': False, 'msg': '缺少 paths/name'}), 400
+    if '/' in name or '\\' in name:
+        return jsonify({'ok': False, 'msg': '包名不能含路径分隔符'}), 400
+    base = paths[0].rstrip('/').rsplit('/', 1)[0] or '/'
+    dest = base.rstrip('/') + '/' + name + ('.zip' if fmt == 'zip' else '.tar.gz')
+    dest = ssh_manager.compress(sid, paths, dest, fmt)
+    _audit('压缩文件', sid, f'{len(paths)} 项 -> {dest}')
+    return jsonify({'ok': True, 'dest': dest, 'msg': f'已打包到 {dest}'})
+
+
+@app.route('/api/servers/<int:sid>/extract', methods=['POST'])
+@login_required
+@_wrap
+def api_extract(sid):
+    d = request.get_json(silent=True) or {}
+    if not d.get('path'):
+        return jsonify({'ok': False, 'msg': '缺少 path'}), 400
+    dest = ssh_manager.extract(sid, d['path'])
+    _audit('解压文件', sid, f"{d['path']} -> {dest}")
+    return jsonify({'ok': True, 'dest': dest, 'msg': f'已解压到 {dest}'})
+
+
+@app.route('/api/servers/<int:sid>/chmod', methods=['POST'])
+@login_required
+@_wrap
+def api_chmod(sid):
+    d = request.get_json(silent=True) or {}
+    if not d.get('path'):
+        return jsonify({'ok': False, 'msg': '缺少 path'}), 400
+    ssh_manager.chmod_path(sid, d['path'], d.get('mode', ''))
+    _audit('修改权限', sid, f"{d['path']} -> {d.get('mode')}")
+    return jsonify({'ok': True, 'msg': '权限已修改'})
+
+
+@app.route('/api/servers/<int:sid>/chown', methods=['POST'])
+@login_required
+@_wrap
+def api_chown(sid):
+    d = request.get_json(silent=True) or {}
+    if not d.get('path') or not d.get('user'):
+        return jsonify({'ok': False, 'msg': '缺少 path/user'}), 400
+    ssh_manager.chown_path(sid, d['path'], d['user'], d.get('group', ''))
+    _audit('修改属主', sid, f"{d['path']} -> {d['user']}:{d.get('group', '')}")
+    return jsonify({'ok': True, 'msg': '属主已修改'})
+
+
+@app.route('/api/servers/<int:sid>/search')
+@login_required
+@_wrap
+def api_search_files(sid):
+    path = request.args.get('path', '/')
+    q = request.args.get('q', '')
+    return jsonify({'ok': True, 'results': ssh_manager.search_files(sid, path, q)})
+
+
+@app.route('/api/servers/<int:sid>/preview')
+@login_required
+@_wrap
+def api_preview(sid):
+    path = request.args.get('path', '')
+    if not path:
+        return jsonify({'ok': False, 'msg': '缺少 path'}), 400
+    data, mime = ssh_manager.read_image(sid, path)
+    return Response(data, mimetype=mime,
+                    headers={'Cache-Control': 'private, max-age=60'})
 
 
 # ---------------- 运行状态 API ----------------
@@ -395,6 +713,17 @@ def api_network(sid):
 def api_firewall(sid):
     try:
         return jsonify({'ok': True, 'fw': ssh_manager.get_firewall(sid)})
+    except Exception as e:
+        pool.drop(sid)
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/firewall/install', methods=['POST'])
+@login_required
+def api_firewall_install(sid):
+    _audit('安装防火墙', sid, '自动安装并启用')
+    try:
+        return jsonify({'ok': True, 'fw': ssh_manager.install_firewall(sid)})
     except Exception as e:
         pool.drop(sid)
         return jsonify({'ok': False, 'msg': str(e)})
@@ -454,6 +783,7 @@ def api_crons_add(sid):
         return jsonify({'ok': False, 'msg': str(e)}), 400
     tid = database.add_cron(sid, **p)
     _err_logger.info(f'cron add sid={sid} id={tid} user={session.get("username")} {p}')
+    _audit('添加计划任务', sid, p['name'])
     try:
         ssh_manager.cron_sync(sid, {'id': tid, **p})
     except Exception as e:
@@ -474,6 +804,7 @@ def api_crons_update(sid, tid):
         return jsonify({'ok': False, 'msg': str(e)}), 400
     database.update_cron(tid, **p)
     _err_logger.info(f'cron update sid={sid} id={tid} user={session.get("username")} {p}')
+    _audit('编辑计划任务', sid, p['name'])
     try:
         ssh_manager.cron_sync(sid, {'id': tid, **p})
     except Exception as e:
@@ -491,6 +822,7 @@ def api_crons_toggle(sid, tid):
     enabled = 1 if d.get('enabled') else 0
     database.update_cron(tid, **{**task, 'enabled': enabled})
     _err_logger.info(f'cron toggle sid={sid} id={tid} enabled={enabled}')
+    _audit('启停计划任务', sid, f"{task['name']} enabled={enabled}")
     try:
         ssh_manager.cron_sync(sid, {**task, 'enabled': enabled})
     except Exception as e:
@@ -505,6 +837,7 @@ def api_crons_run(sid, tid):
     if not task or task['server_id'] != sid:
         return jsonify({'ok': False, 'msg': '任务不存在'}), 404
     _err_logger.info(f'cron run sid={sid} id={tid} user={session.get("username")}')
+    _audit('立即执行任务', sid, task['name'])
     try:
         out = ssh_manager.cron_run_now(sid, tid)
         return jsonify({'ok': True, 'output': out})
@@ -529,6 +862,7 @@ def api_crons_delete(sid, tid):
     if not task or task['server_id'] != sid:
         return jsonify({'ok': False, 'msg': '任务不存在'}), 404
     _err_logger.info(f'cron delete sid={sid} id={tid} user={session.get("username")}')
+    _audit('删除计划任务', sid, task['name'])
     try:
         ssh_manager.cron_unsync(sid, tid)
     except Exception as e:
@@ -550,6 +884,7 @@ def api_bans_add(sid):
     d = request.get_json(silent=True) or {}
     ip, dur = (d.get('ip') or '').strip(), d.get('duration', '24h')
     _err_logger.info(f'ban add sid={sid} user={session.get("username")} ip={ip} duration={dur}')
+    _audit('屏蔽 IP', sid, f'{ip} ({dur})')
     try:
         ssh_manager.block_ip(sid, ip, dur)
     except Exception as e:
@@ -566,6 +901,7 @@ def api_bans_remove(sid):
     d = request.get_json(silent=True) or {}
     ip = (d.get('ip') or '').strip()
     _err_logger.info(f'ban remove sid={sid} user={session.get("username")} ip={ip}')
+    _audit('解除屏蔽', sid, ip)
     try:
         ssh_manager.unblock_ip(sid, ip)
     except Exception as e:
@@ -611,6 +947,7 @@ def api_kill_process(sid):
     d = request.get_json(silent=True) or {}
     pid = d.get('pid')
     _err_logger.info(f'kill process sid={sid} user={session.get("username")} pid={pid}')
+    _audit('结束进程', sid, f'PID {pid}')
     try:
         ssh_manager.kill_process(sid, pid)
         return jsonify({'ok': True, 'msg': f'已向进程 {pid} 发送结束信号'})
@@ -633,6 +970,7 @@ def api_netconf(sid):
 def api_netconf_apply(sid):
     d = request.get_json(silent=True) or {}
     _err_logger.info(f'netconf apply sid={sid} user={session.get("username")} body={d}')
+    _audit('应用网络配置', sid, json.dumps(d, ensure_ascii=False)[:200])
     try:
         msg = ssh_manager.apply_network(
             sid, d.get('iface', ''), d.get('address', ''), int(d.get('prefix', 24) or 24),
@@ -670,6 +1008,7 @@ def api_logs(sid):
 def api_firewall_action(sid):
     d = request.get_json(silent=True) or {}
     _err_logger.info(f'firewall action sid={sid} user={session.get("username")} body={d}')
+    _audit('防火墙操作', sid, json.dumps(d, ensure_ascii=False)[:200])
     try:
         fw = ssh_manager.firewall_action(sid, d.get('action'), d.get('port'),
                                          d.get('proto', 'tcp'), d.get('num'),
@@ -688,6 +1027,333 @@ def human_size(n):
 
 
 app.jinja_env.filters['human_size'] = human_size
+
+
+# ---------------- 快捷命令 ----------------
+
+@app.route('/api/snippets')
+@login_required
+def api_snippets():
+    return jsonify({'ok': True, 'snippets': database.list_snippets()})
+
+
+@app.route('/api/snippets', methods=['POST'])
+@login_required
+def api_snippets_add():
+    d = request.get_json(silent=True) or {}
+    name, content = (d.get('name') or '').strip(), (d.get('content') or '').strip()
+    if not name or not content:
+        return jsonify({'ok': False, 'msg': '名称与命令内容必填'}), 400
+    sid = database.add_snippet(name, content)
+    _audit('添加快捷命令', name)
+    return jsonify({'ok': True, 'id': sid})
+
+
+@app.route('/api/snippets/<int:snid>', methods=['DELETE'])
+@login_required
+def api_snippets_delete(snid):
+    database.delete_snippet(snid)
+    _audit('删除快捷命令', snid)
+    return jsonify({'ok': True})
+
+
+# ---------------- 监控历史 / 告警 ----------------
+
+@app.route('/api/servers/<int:sid>/history')
+@login_required
+def api_history(sid):
+    ranges = {'1h': 3600, '24h': 86400, '7d': 7 * 86400}
+    r = request.args.get('range', '24h')
+    return jsonify({'ok': True, 'points': database.get_history(sid, ranges.get(r, 86400))})
+
+
+@app.route('/api/servers/<int:sid>/alerts')
+@login_required
+def api_alerts(sid):
+    return jsonify({'ok': True, 'rules': database.list_rules(sid),
+                    'events': database.list_alert_events(sid)})
+
+
+def _alert_payload(d):
+    metric = d.get('metric', 'cpu')
+    if metric not in ('cpu', 'mem', 'disk'):
+        raise ValueError('无效的监控指标')
+    threshold = float(d.get('threshold', 90))
+    if not 1 <= threshold <= 100:
+        raise ValueError('阈值需在 1~100 之间')
+    webhook = (d.get('webhook') or '').strip()
+    if not webhook.startswith(('http://', 'https://')):
+        raise ValueError('Webhook 需以 http:// 或 https:// 开头')
+    return {'metric': metric, 'threshold': threshold, 'webhook': webhook}
+
+
+@app.route('/api/servers/<int:sid>/alerts', methods=['POST'])
+@login_required
+def api_alerts_add(sid):
+    d = request.get_json(silent=True) or {}
+    try:
+        p = _alert_payload(d)
+    except ValueError as e:
+        return jsonify({'ok': False, 'msg': str(e)}), 400
+    rid = database.add_rule(sid, **p)
+    _audit('添加告警规则', sid, f"{p['metric']}>{p['threshold']}%")
+    return jsonify({'ok': True, 'id': rid})
+
+
+@app.route('/api/servers/<int:sid>/alerts/<int:rid>', methods=['PUT'])
+@login_required
+def api_alerts_update(sid, rid):
+    d = request.get_json(silent=True) or {}
+    if 'enabled' in d and len(d) == 1:
+        database.update_rule(rid, enabled=1 if d['enabled'] else 0)
+        _audit('启停告警规则', sid, rid)
+        return jsonify({'ok': True})
+    try:
+        p = _alert_payload(d)
+    except ValueError as e:
+        return jsonify({'ok': False, 'msg': str(e)}), 400
+    database.update_rule(rid, **p)
+    _audit('编辑告警规则', sid, rid)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/alerts/<int:rid>', methods=['DELETE'])
+@login_required
+def api_alerts_delete(sid, rid):
+    database.delete_rule(rid)
+    _audit('删除告警规则', sid, rid)
+    return jsonify({'ok': True})
+
+
+# ---------------- systemd 服务 ----------------
+
+@app.route('/api/servers/<int:sid>/services')
+@login_required
+def api_services(sid):
+    try:
+        return jsonify({'ok': True, 'services': ssh_manager.list_services(sid)})
+    except Exception as e:
+        pool.drop(sid)
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/services/action', methods=['POST'])
+@login_required
+def api_service_action(sid):
+    d = request.get_json(silent=True) or {}
+    name, action = d.get('name', ''), d.get('action', '')
+    _audit('服务操作', sid, f'{action} {name}')
+    try:
+        ssh_manager.service_action(sid, name, action)
+        return jsonify({'ok': True, 'msg': f'已执行 {action} {name}'})
+    except Exception as e:
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+# ---------------- Docker ----------------
+
+@app.route('/api/servers/<int:sid>/docker')
+@login_required
+def api_docker(sid):
+    try:
+        if not ssh_manager.docker_available(sid):
+            return jsonify({'ok': True, 'installed': False})
+        return jsonify({'ok': True, 'installed': True,
+                        'containers': ssh_manager.docker_list(sid),
+                        'images': ssh_manager.docker_images(sid)})
+    except Exception as e:
+        pool.drop(sid)
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/docker/install', methods=['POST'])
+@login_required
+def api_docker_install(sid):
+    _audit('安装 Docker', sid, '自动安装并启用')
+    try:
+        return jsonify({'ok': True, **ssh_manager.install_docker(sid)})
+    except Exception as e:
+        pool.drop(sid)
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/docker/action', methods=['POST'])
+@login_required
+def api_docker_action(sid):
+    d = request.get_json(silent=True) or {}
+    cid, action = d.get('id', ''), d.get('action', '')
+    _audit('Docker 操作', sid, f'{action} {cid}')
+    try:
+        ssh_manager.docker_action(sid, cid, action)
+        return jsonify({'ok': True, 'msg': f'已执行 {action}'})
+    except Exception as e:
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/docker/logs')
+@login_required
+def api_docker_logs(sid):
+    cid = request.args.get('id', '')
+    lines = request.args.get('lines', '200')
+    try:
+        return jsonify({'ok': True, 'content': ssh_manager.docker_logs(sid, cid, lines)})
+    except Exception as e:
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+# ---------------- 批量执行 ----------------
+
+@app.route('/batch')
+@login_required
+def batch_page():
+    servers = database.list_servers()
+    for s in servers:
+        _strip_creds(s)
+    return render_template('batch.html', servers=servers, username=session['username'])
+
+
+@app.route('/api/batch/exec', methods=['POST'])
+@login_required
+def api_batch_exec():
+    from concurrent.futures import ThreadPoolExecutor
+    d = request.get_json(silent=True) or {}
+    ids = [int(i) for i in (d.get('ids') or [])]
+    cmd = (d.get('cmd') or '').strip()
+    timeout = min(120, max(5, int(d.get('timeout', 30) or 30)))
+    if not ids or not cmd:
+        return jsonify({'ok': False, 'msg': '请选择服务器并填写命令'}), 400
+    _audit('批量执行', ','.join(map(str, ids)), cmd[:200])
+
+    def run(sid):
+        t0 = time.time()
+        try:
+            out, err = ssh_manager.exec_command(sid, cmd, timeout=timeout)
+            return {'id': sid, 'ok': True, 'out': out[-20000:], 'err': err[-5000:],
+                    'secs': round(time.time() - t0, 1)}
+        except Exception as e:
+            pool.drop(sid)
+            return {'id': sid, 'ok': False, 'out': '', 'err': str(e),
+                    'secs': round(time.time() - t0, 1)}
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(run, ids))
+    return jsonify({'ok': True, 'results': results})
+
+
+# ---------------- 首页汇总 / 后台采样 ----------------
+
+_seen = {}  # sid -> 最近一次成功接触（采样/探测/终端）时间戳
+
+
+def _mark_seen(sid):
+    _seen[sid] = time.time()
+
+
+@app.route('/api/stats/summary')
+@login_required
+def api_stats_summary():
+    servers = database.list_servers()
+    latest = database.latest_stats()
+    now = int(time.time())
+    items, online = [], 0
+    for s in servers:
+        row = latest.get(s['id'])
+        # 在线判定统一口径：新采样 / 近期成功接触 / 池内连接存活，三者任一
+        is_on = bool(row and now - row['ts'] <= 150) \
+            or now - _seen.get(s['id'], 0) <= 150 \
+            or pool.is_active(s['id'])
+        if is_on:
+            online += 1
+        items.append({'id': s['id'], 'online': is_on,
+                      'cpu': row['cpu'] if row else None,
+                      'mem': row['mem'] if row else None,
+                      'disk': row['disk'] if row else None,
+                      'spark': database.spark_stats(s['id'])})
+    vals = [i for i in items if i['cpu'] is not None]
+    return jsonify({'ok': True, 'total': len(servers), 'online': online,
+                    'offline': len(servers) - online,
+                    'avg_cpu': round(sum(i['cpu'] for i in vals) / len(vals), 1) if vals else 0,
+                    'avg_mem': round(sum(i['mem'] for i in vals) / len(vals), 1) if vals else 0,
+                    'servers': items})
+
+
+_alert_cooldown = {}  # rule_id -> 上次告警 ts
+
+
+def _send_webhook(url, text):
+    import urllib.request
+    if 'oapi.dingtalk.com' in url:
+        body = {'msgtype': 'text', 'text': {'content': text}}
+    elif 'open.feishu.cn' in url or 'open.larksuite.com' in url:
+        body = {'msg_type': 'text', 'content': {'text': text}}
+    elif 'qyapi.weixin.qq.com' in url:
+        body = {'msgtype': 'text', 'text': {'content': text}}
+    else:
+        body = {'text': text}
+    req = urllib.request.Request(url, data=json.dumps(body).encode('utf-8'),
+                                 headers={'Content-Type': 'application/json'})
+    urllib.request.urlopen(req, timeout=5).read()
+
+
+def _collect_stats(sid):
+    """采样一次并写入历史；失败时丢弃旧连接以便下次重建，返回 None"""
+    try:
+        st = ssh_manager.get_stats(sid)
+    except Exception:
+        pool.drop(sid)
+        return None
+    disks = st.get('disks') or [{}]
+    root = next((d for d in disks if d.get('mount') == '/'), disks[0])
+    rx = sum(n['rx'] for n in st.get('nets', []) if n['iface'] != 'lo')
+    tx = sum(n['tx'] for n in st.get('nets', []) if n['iface'] != 'lo')
+    vals = {'cpu': st.get('cpu_percent', 0),
+            'mem': (st.get('mem') or {}).get('percent', 0),
+            'disk': root.get('percent', 0)}
+    try:
+        load1 = float((st.get('load') or ['0'])[0])
+    except ValueError:
+        load1 = 0
+    database.add_stats(sid, vals['cpu'], vals['mem'], vals['disk'], load1, rx, tx)
+    _mark_seen(sid)
+    return vals
+
+
+def _stats_sampler():
+    """每 60s 采样全部服务器写入历史，并检查告警规则；每天清理过期数据"""
+    last_purge = 0
+    while True:
+        time.sleep(60)
+        try:
+            rules = database.all_rules()
+            for s in database.list_servers():
+                sid = s['id']
+                vals = _collect_stats(sid)
+                if vals is None:
+                    continue  # 离线/凭据缺失的服务器跳过
+                now = time.time()
+                for r in rules:
+                    if r['server_id'] != sid or r['metric'] not in vals:
+                        continue
+                    v = vals[r['metric']]
+                    if v < r['threshold'] or now - _alert_cooldown.get(r['id'], 0) < 600:
+                        continue
+                    _alert_cooldown[r['id']] = now
+                    label = {'cpu': 'CPU', 'mem': '内存', 'disk': '磁盘'}[r['metric']]
+                    text = (f'[WebSSH 告警] {s["name"]}({s["host"]}) '
+                            f'{label}使用率 {v}% 已超过阈值 {r["threshold"]}%')
+                    try:
+                        _send_webhook(r['webhook'], text)
+                    except Exception:
+                        _err_logger.exception(f'webhook send failed rule={r["id"]}')
+                    database.add_alert_event(r['id'], sid, r['metric'], v)
+            if time.time() - last_purge > 86400:
+                last_purge = time.time()
+                database.purge_stats()
+        except Exception:
+            _err_logger.exception('stats sampler error')
+
+
+threading.Thread(target=_stats_sampler, daemon=True).start()
 
 
 def parse_bind(text):
@@ -720,4 +1386,4 @@ if __name__ == '__main__':
     print(f'  WebSSH 管理平台已启动: http://{display_host}:{port}')
     print('  默认管理员: admin / admin123')
     print('=' * 50)
-    app.run(host=host, port=port, debug=False, threaded=True)
+    app.run(host=host, port=port, debug=False, threaded=True, use_reloader=True)

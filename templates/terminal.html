@@ -25,6 +25,18 @@
         <span>服务器列表</span>
     </a>
 </li>
+<li>
+    <a href="{{ url_for('batch_page') }}">
+        <i class="mdi mdi-console-network-outline"></i>
+        <span>批量执行</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('audit_page') }}">
+        <i class="mdi mdi-clipboard-text-clock-outline"></i>
+        <span>操作审计</span>
+    </a>
+</li>
 
 <li class="menu-title">当前服务器</li>
 
@@ -73,6 +85,18 @@
         <span>计划任务</span>
     </a>
 </li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="services">
+        <i class="mdi mdi-cogs"></i>
+        <span>服务管理</span>
+    </a>
+</li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="docker">
+        <i class="mdi mdi-package-variant-closed"></i>
+        <span>Docker</span>
+    </a>
+</li>
 {% endblock %}
 
 {% block content %}
@@ -110,6 +134,15 @@
                             <div class="d-flex align-items-center gap-2" id="ovIfSelWrap">
                                 <label class="form-label mb-0 font-size-12 text-muted" for="ovIfSel">网卡</label>
                                 <select class="form-select form-select-sm ws-ifsel" id="ovIfSel" onchange="renderChips();drawOvChart()"></select>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <label class="form-label mb-0 font-size-12 text-muted" for="ovRange">范围</label>
+                                <select class="form-select form-select-sm" id="ovRange" style="width:100px" onchange="ovRangeChange()">
+                                    <option value="live">实时</option>
+                                    <option value="1h">1 小时</option>
+                                    <option value="24h">24 小时</option>
+                                    <option value="7d">7 天</option>
+                                </select>
                             </div>
                         </div>
                         <div class="flex-shrink-0">
@@ -175,6 +208,7 @@
                 </div>
             </div>
         </div>
+
     </div>
 
     <!-- ============ SSH 终端 ============ -->
@@ -191,14 +225,25 @@
                     <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('free -m\\n')">free</button>
                     <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('ll\\n')">ll</button>
                     <button type="button" class="btn btn-sm btn-light waves-effect" onclick="sendCmd('\\x03')">Ctrl+C</button>
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-sm btn-light waves-effect dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" onclick="loadSnippetMenu()">
+                            <i class="mdi mdi-lightning-bolt-outline me-1"></i>快捷命令
+                        </button>
+                        <div class="dropdown-menu ws-snippet-menu" id="snippetMenu">
+                            <span class="dropdown-item-text text-muted font-size-12">加载中...</span>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" title="终端设置" onclick="openTermSettings()"><i class="mdi mdi-cog-outline"></i></button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" title="全屏" onclick="termFullscreen()"><i class="mdi mdi-fullscreen"></i></button>
                     <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="reconnect()">重连</button>
-                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="term.reset();term.clear()">清屏</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="clearActiveTerm()">清屏</button>
                 </div>
             </div>
         </div>
-        <div class="card ws-term-card">
+        <div class="card ws-term-card" id="termCard">
+            <div class="ws-term-tabs d-flex align-items-center gap-1 px-2 pt-2" id="termTabs"></div>
             <div class="card-body">
-                <div id="terminal-wrap"><div id="terminal"></div></div>
+                <div id="terminal-wrap"></div>
             </div>
         </div>
     </div>
@@ -216,6 +261,27 @@
                     <button class="btn btn-light waves-effect" type="button" onclick="mkdirDlg()">新建目录</button>
                     <button class="btn btn-light waves-effect" type="button" onclick="refreshFiles()"><i class="mdi mdi-refresh"></i> 刷新</button>
                 </div>
+                <div class="input-group input-group-sm" style="width:220px">
+                    <input type="text" class="form-control" id="fileSearch" placeholder="搜索当前目录..." onkeydown="if(event.key==='Enter')searchFiles()">
+                    <button class="btn btn-light waves-effect" type="button" onclick="searchFiles()" title="搜索（含子目录，深度 3）"><i class="mdi mdi-magnify"></i></button>
+                </div>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" class="btn btn-light waves-effect" id="viewListBtn" onclick="setFileView('list')" title="列表视图"><i class="mdi mdi-view-list-outline"></i></button>
+                    <button type="button" class="btn btn-light waves-effect" id="viewGridBtn" onclick="setFileView('grid')" title="网格视图"><i class="mdi mdi-view-grid-outline"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 批量操作栏（选中后显示） -->
+        <div class="card d-none" id="bulkBar">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <span class="font-size-13">已选 <b id="bulkCount">0</b> 项</span>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="bulkDownload()"><i class="mdi mdi-folder-download-outline me-1"></i>打包下载</button>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="bulkCompress()"><i class="mdi mdi-folder-zip-outline me-1"></i>压缩</button>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="bulkCopy()"><i class="mdi mdi-content-copy me-1"></i>复制到</button>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="bulkMove()"><i class="mdi mdi-folder-move-outline me-1"></i>移动到</button>
+                <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="bulkDelete()"><i class="mdi mdi-delete-outline me-1"></i>删除</button>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="clearSelection()">取消选择</button>
             </div>
         </div>
 
@@ -231,27 +297,30 @@
                         <div class="progress-bar" role="progressbar" style="width:0" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
                 </div>
+                <div id="upList" class="mt-2 d-none"></div>
             </div>
         </div>
 
         <div class="card ws-filelist-card">
             <div class="card-body">
-                <div class="ws-filelist">
+                <div class="ws-filelist" id="fileListView">
                     <table class="table table-sm table-hover align-middle mb-0">
                         <thead>
                             <tr>
-                                <th style="width:38%">名称</th>
-                                <th style="width:11%">大小</th>
-                                <th style="width:16%">修改时间</th>
-                                <th style="width:12%">权限</th>
+                                <th style="width:32px"><input type="checkbox" class="form-check-input" id="fileCheckAll" onchange="toggleAllFiles(this.checked)"></th>
+                                <th style="width:36%">名称</th>
+                                <th style="width:10%">大小</th>
+                                <th style="width:15%">修改时间</th>
+                                <th style="width:11%">权限</th>
                                 <th>操作</th>
                             </tr>
                         </thead>
                         <tbody id="fileTbody">
-                            <tr><td colspan="5" class="text-center text-muted py-4">加载中...</td></tr>
+                            <tr><td colspan="6" class="text-center text-muted py-4">加载中...</td></tr>
                         </tbody>
                     </table>
                 </div>
+                <div class="ws-filegrid d-none" id="fileGridView"></div>
             </div>
         </div>
     </div>
@@ -387,6 +456,16 @@
                                 <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadFirewall(true)"><i class="mdi mdi-refresh"></i> 刷新</button>
                             </div>
                         </div>
+                        <div class="card-body py-3 d-none" id="fwMissing">
+                            <div class="d-flex align-items-center gap-3 flex-wrap">
+                                <i class="mdi mdi-shield-off-outline text-warning fs-3"></i>
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold">未安装防火墙</div>
+                                    <div class="text-muted font-size-12">目标机未检测到 ufw / firewalld / iptables，可自动安装并启用（会先放行当前 SSH 端口防断连）</div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="fwInstallBtn" onclick="fwInstall()"><i class="mdi mdi-download me-1"></i>自动安装防火墙</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="card">
@@ -480,6 +559,79 @@
                     </thead>
                     <tbody></tbody>
                 </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 服务管理 ============ -->
+    <div class="ws-pane" id="pane-services">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <h5 class="card-title mb-0 font-size-15">systemd 服务</h5>
+                <span class="badge badge-soft-secondary" id="svcCount">-</span>
+                <input type="text" class="form-control form-control-sm ms-auto" id="svcFilter" style="width:220px" placeholder="过滤服务名 / 描述" oninput="renderServices()">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="svcRunningOnly" onchange="renderServices()">
+                    <label class="form-check-label font-size-12 text-muted" for="svcRunningOnly">仅运行中</label>
+                </div>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadServices(true)"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+            </div>
+        </div>
+        <div class="card ws-filelist-card">
+            <div class="card-body">
+                <div class="ws-filelist">
+                    <table class="table table-sm table-hover align-middle mb-0" id="tblSvc">
+                        <thead>
+                            <tr><th style="width:26%">服务</th><th style="width:9%">加载</th><th style="width:9%">活动</th><th style="width:9%">子状态</th><th>描述</th><th style="width:230px">操作</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ Docker ============ -->
+    <div class="ws-pane" id="pane-docker">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <h5 class="card-title mb-0 font-size-15">Docker 容器</h5>
+                <span class="badge badge-soft-secondary" id="dkState">检测中</span>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="loadDocker(true)"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+            </div>
+        </div>
+        <div id="dkMissing" class="card d-none">
+            <div class="card-body text-center py-5 text-muted">
+                <i class="mdi mdi-package-variant-closed display-4"></i>
+                <h5 class="mt-3">未检测到 Docker</h5>
+                <p class="mb-3 font-size-13">该服务器未安装 docker 或当前用户无权限，可一键自动安装</p>
+                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="dkInstallBtn" onclick="dkInstall()"><i class="mdi mdi-download me-1"></i>自动安装 Docker</button>
+            </div>
+        </div>
+        <div class="card ws-filelist-card" id="dkListCard">
+            <div class="card-body">
+                <div class="ws-filelist">
+                    <table class="table table-sm table-hover align-middle mb-0" id="tblDk">
+                        <thead>
+                            <tr><th>名称</th><th>镜像</th><th>状态</th><th>端口</th><th style="width:230px">操作</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="card" id="dkImgCard">
+            <div class="card-header d-flex align-items-center">
+                <h5 class="card-title mb-0 font-size-15">镜像</h5>
+                <button class="btn btn-sm btn-light waves-effect ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#dkImagesBox" aria-expanded="false">展开/收起</button>
+            </div>
+            <div class="collapse" id="dkImagesBox">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0" id="tblDkImg">
+                        <thead><tr><th>仓库</th><th>标签</th><th>大小</th><th>创建时间</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
@@ -612,11 +764,210 @@
     </div>
 </div>
 
+<!-- 终端设置 -->
+<div class="modal fade" id="termSettingsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">终端设置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="tsFontSize">字号</label>
+                            <input type="number" class="form-control" id="tsFontSize" value="14" min="12" max="24">
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="tsCursor">光标样式</label>
+                            <select class="form-select" id="tsCursor">
+                                <option value="block">方块</option>
+                                <option value="underline">下划线</option>
+                                <option value="bar">竖线</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="tsFont">字体</label>
+                    <select class="form-select" id="tsFont">
+                        <option value='Consolas, "Courier New", monospace'>Consolas</option>
+                        <option value='"Cascadia Code", Consolas, monospace'>Cascadia Code</option>
+                        <option value='"JetBrains Mono", Consolas, monospace'>JetBrains Mono</option>
+                        <option value='"Fira Code", Consolas, monospace'>Fira Code</option>
+                        <option value='Menlo, Monaco, "Courier New", monospace'>Menlo / Monaco</option>
+                        <option value='"Courier New", monospace'>Courier New</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="tsTheme">配色方案</label>
+                    <select class="form-select" id="tsTheme">
+                        <option value="dark">深色（默认）</option>
+                        <option value="light">浅色</option>
+                        <option value="solarized">Solarized Dark</option>
+                        <option value="monokai">Monokai</option>
+                    </select>
+                </div>
+                <div class="form-text">设置保存在浏览器本地，对全部终端标签生效</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveTermSettings()">应用</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 快捷命令管理 -->
+<div class="modal fade" id="snippetMgrModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">快捷命令管理</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="ws-scroll-list border rounded mb-3" id="snipList" style="max-height:280px"></div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <input type="text" class="form-control" id="snName" placeholder="名称，如：查看端口">
+                    </div>
+                    <div class="col-md-8">
+                        <div class="input-group">
+                            <input type="text" class="form-control ws-mono" id="snContent" placeholder="命令内容，如：ss -tlnp">
+                            <button type="button" class="btn btn-primary waves-effect waves-light" onclick="addSnippet()">添加</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-text">点击终端工具栏的片段只发送内容、不自动回车，便于检查后再执行</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 压缩打包 -->
+<div class="modal fade" id="compressModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cmTitle">压缩打包</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label" for="cmName">包名（不含扩展名）</label>
+                    <input type="text" class="form-control ws-mono" id="cmName" placeholder="archive_20250101">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="cmFmt">格式</label>
+                    <select class="form-select" id="cmFmt">
+                        <option value="tar">tar.gz</option>
+                        <option value="zip">zip（需服务器安装 zip）</option>
+                    </select>
+                </div>
+                <div class="form-text" id="cmInfo"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="saveCompress()">开始压缩</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 权限 / 属主编辑 -->
+<div class="modal fade" id="permModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">权限与属主</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="ws-mono font-size-13 text-muted text-break mb-3" id="pmPath"></p>
+                <div class="row">
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="pmMode">权限（八进制）</label>
+                            <input type="text" class="form-control ws-mono" id="pmMode" placeholder="755" maxlength="4">
+                            <div class="form-text" id="pmCur"></div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="pmUser">属主（留空不修改）</label>
+                            <input type="text" class="form-control ws-mono" id="pmUser" placeholder="root">
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="pmGroup">属组（可选）</label>
+                    <input type="text" class="form-control ws-mono" id="pmGroup" placeholder="root">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" onclick="savePerm()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 图片预览 -->
+<div class="modal fade" id="imgPreviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title ws-mono font-size-14 text-truncate" id="ipName"></h5>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" id="ipDownload"><i class="mdi mdi-download me-1"></i>下载</button>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center ws-imgbox">
+                <img id="ipImg" alt="预览" src="">
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 文件搜索结果 -->
+<div class="modal fade" id="searchResultsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title font-size-15" id="srTitle">搜索结果</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body py-2">
+                <div id="srList" class="d-flex flex-column"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Docker 容器日志 -->
+<div class="modal fade" id="dkLogModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="dkLogTitle">容器日志</h5>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto me-2" onclick="dkLogRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre class="ws-logview ws-logmodal" id="dkLogView"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
 <script>
 window.WS_SID = {{ server.id }};
 window.WS_ADDR = '{{ server.username }}@{{ server.host }}:{{ server.port }}';
 </script>
-<script src="{{ url_for('static', filename='js/webssh-console.js') }}?v=20261205e"></script>
+<script src="{{ url_for('static', filename='js/webssh-console.js') }}?v=20261205k"></script>
 {% endblock %}

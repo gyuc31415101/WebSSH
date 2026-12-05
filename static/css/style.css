@@ -100,10 +100,30 @@ body.ws-fullheight .page-title-row { flex: 0 0 auto; }
 .ws-scroll-list { max-height: 560px; overflow-y: auto; border-top: 1px solid var(--bs-border-color); }
 
 /* ---------------- SSH 终端 ---------------- */
-.ws-term-card { flex: 1 1 auto; min-height: 0; }
+.ws-term-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ws-term-card > .card-body { flex: 1 1 auto; min-height: 0; padding: 0; position: relative; }
 #terminal-wrap { position: absolute; inset: 0; background: #212529; overflow: hidden; }
-#terminal { position: absolute; inset: 0; padding: 6px 4px; overflow: hidden; }
+.ws-term-holder { position: absolute; inset: 0; padding: 6px 4px; overflow: hidden; }
+.ws-term-card:fullscreen { border-radius: 0; background: var(--bs-card-bg, #fff); }
+.ws-term-card:fullscreen #terminal-wrap { background: #212529; }
+
+/* 多标签栏 */
+.ws-term-tabs { flex: 0 0 auto; overflow-x: auto; scrollbar-width: thin; }
+.ws-term-tab {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  padding: 4px 10px; font-size: 12.5px; cursor: pointer; user-select: none;
+  border: 1px solid var(--bs-border-color); border-bottom: none;
+  border-radius: 6px 6px 0 0; color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg); transition: background .12s;
+}
+.ws-term-tab.active {
+  background: #212529; color: #E9E9EF; border-color: #212529;
+}
+.ws-term-tab .ws-term-x { font-size: 14px; opacity: .55; border-radius: 3px; }
+.ws-term-tab .ws-term-x:hover { opacity: 1; background: rgba(253, 98, 94, .25); }
+
+/* 快捷命令下拉 */
+.ws-snippet-menu { max-height: 320px; overflow-y: auto; min-width: 300px; }
 
 /* ---------------- 文件管理 ---------------- */
 .ws-dropzone { border: 1px dashed var(--bs-border-color) !important; transition: all .15s; }
@@ -149,3 +169,92 @@ tr:hover .ws-ops { opacity: 1; }
 
 /* ---------------- 服务器列表卡片 ---------------- */
 .ws-remark { min-height: 20px; }
+
+/* ---------------- 仪表盘汇总 / 迷你趋势 ---------------- */
+.ws-sum-card { transition: box-shadow .2s, transform .2s; }
+.ws-sum-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(49, 53, 51, .1); }
+.ws-mini-stat { min-height: 24px; }
+.ws-spark { display: inline-flex; align-items: center; line-height: 0; }
+
+/* ---------------- 文件网格视图 ---------------- */
+.ws-filegrid {
+  flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 10px; align-content: start;
+}
+.ws-filegrid.d-none { display: none; }
+.ws-fcell { cursor: pointer; transition: box-shadow .12s, border-color .12s; }
+.ws-fcell:hover { border-color: var(--bs-primary) !important; box-shadow: 0 3px 10px rgba(49, 53, 51, .12); }
+.ws-fcell-check { position: absolute; top: 6px; left: 6px; z-index: 1; }
+
+/* ---------------- 图片预览 ---------------- */
+.ws-imgbox { background: var(--bs-tertiary-bg); }
+.ws-imgbox img { max-width: 100%; max-height: 68vh; object-fit: contain; }
+
+/* ---------------- 登录 / 两步验证页 ---------------- */
+.ws-login-panel .form-control { transition: border-color .15s, box-shadow .15s; }
+.ws-login-panel .form-control:focus {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 .15rem rgba(81, 86, 190, .18);
+}
+.ws-login-panel .auth-content {
+  background: var(--bs-card-bg, #fff);
+  border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, .06));
+  border-radius: 14px; padding: 26px 24px;
+  box-shadow: 0 10px 30px rgba(49, 53, 51, .08);
+}
+.ws-login-overlay {
+  background: linear-gradient(135deg, rgba(81, 86, 190, .92) 0%, rgba(52, 195, 143, .78) 100%);
+  opacity: 1;
+}
+.ws-auth-body {
+  min-height: 100vh; margin: 0;
+  background: linear-gradient(135deg, #5156BE 0%, #34c3cf 100%);
+}
+.ws-auth-center {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.ws-auth-card {
+  width: 100%; max-width: 420px; border: none; border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(20, 22, 60, .35);
+  animation: ws-auth-in .35s ease;
+}
+@keyframes ws-auth-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.ws-otp-input { letter-spacing: .5em; font-size: 24px; font-weight: 600; }
+
+/* ---------------- 审计 / 批量执行 ---------------- */
+.ws-audit-detail {
+  max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws-batch-servers { max-height: 560px; overflow-y: auto; }
+
+/* ---------------- 骨架屏加载 ---------------- */
+.ws-skel {
+  display: inline-block; height: 12px; border-radius: 6px; vertical-align: middle;
+  background: linear-gradient(90deg, var(--bs-tertiary-bg) 25%, var(--bs-secondary-bg) 37%, var(--bs-tertiary-bg) 63%);
+  background-size: 400% 100%;
+  animation: ws-shimmer 1.3s ease infinite;
+}
+@keyframes ws-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* ---------------- 移动端适配 ---------------- */
+@media (max-width: 767px) {
+  body.ws-fullheight .page-content { padding-top: calc(70px + 6px); }
+  .ws-term-tabs { flex-wrap: nowrap; }
+  #pane-files .card-body,
+  #pane-term .card-body { row-gap: 6px; }
+  .ws-filegrid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); padding: 8px; }
+  .ws-audit-detail { max-width: 180px; }
+  .ws-cmd { max-width: 200px; }
+  .table-responsive { -webkit-overflow-scrolling: touch; }
+  .ws-ssh-row { padding: 6px 12px; }
+  .ws-chart-row .ws-fill { height: auto !important; }
+  #ovChart { min-height: 180px; }
+}
+

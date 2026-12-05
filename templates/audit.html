@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}操作审计 - WebSSH 管理平台{% endblock %}
+
+{% block menu %}
+<li class="menu-title">管理</li>
+
+<li>
+    <a href="{{ url_for('index') }}">
+        <i class="mdi mdi-server-network"></i>
+        <span>服务器列表</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('batch_page') }}">
+        <i class="mdi mdi-console-network-outline"></i>
+        <span>批量执行</span>
+    </a>
+</li>
+<li class="mm-active">
+    <a href="{{ url_for('audit_page') }}">
+        <i class="mdi mdi-clipboard-text-clock-outline"></i>
+        <span>操作审计</span>
+    </a>
+</li>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+            <h4 class="mb-sm-0 font-size-18">操作审计
+                <span class="badge badge-soft-primary ms-2 align-middle font-size-12">共 {{ total }} 条</span>
+            </h4>
+            <div class="page-title-right">
+                <ol class="breadcrumb m-0">
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
+                    <li class="breadcrumb-item active">操作审计</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body py-2">
+        <form class="d-flex align-items-center gap-2 flex-wrap" method="get">
+            <select class="form-select form-select-sm" name="user" style="width:160px">
+                <option value="">全部用户</option>
+                {% for u in users %}
+                <option value="{{ u }}" {% if u == cur_user %}selected{% endif %}>{{ u }}</option>
+                {% endfor %}
+            </select>
+            <select class="form-select form-select-sm" name="action" style="width:180px">
+                <option value="">全部动作</option>
+                {% for a in actions %}
+                <option value="{{ a }}" {% if a == cur_action %}selected{% endif %}>{{ a }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary waves-effect waves-light">筛选</button>
+            <a href="{{ url_for('audit_page') }}" class="btn btn-sm btn-light waves-effect">重置</a>
+            <span class="font-size-12 text-muted ms-auto">保留最近 5000 条记录</span>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th style="width:160px">时间</th>
+                    <th style="width:110px">用户</th>
+                    <th style="width:130px">来源 IP</th>
+                    <th style="width:140px">动作</th>
+                    <th style="width:120px">对象</th>
+                    <th>详情</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in rows %}
+                <tr>
+                    <td class="ws-mono font-size-12 text-muted">{{ r.created_at }}</td>
+                    <td><b>{{ r.username }}</b></td>
+                    <td class="ws-mono font-size-12">{{ r.ip }}</td>
+                    <td><span class="badge badge-soft-{{ 'danger' if r.action in ('删除服务器', '删除文件', '结束进程', '屏蔽 IP', '登录失败', '防火墙操作') else ('warning' if r.action in ('编辑服务器', '修改权限', '修改属主', '应用网络配置', '批量执行') else 'primary') }}">{{ r.action }}</span></td>
+                    <td class="font-size-13">{{ r.target }}</td>
+                    <td class="font-size-12 text-muted ws-audit-detail" title="{{ r.detail }}">{{ r.detail }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">暂无审计记录</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% set pages = (total + 49) // 50 %}
+    {% if pages > 1 %}
+    <div class="card-body py-2 d-flex justify-content-end">
+        <nav>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item {% if page <= 1 %}disabled{% endif %}">
+                    <a class="page-link" href="{{ url_for('audit_page', page=page-1, user=cur_user, action=cur_action) }}">上一页</a>
+                </li>
+                <li class="page-item disabled"><span class="page-link">{{ page }} / {{ pages }}</span></li>
+                <li class="page-item {% if page >= pages %}disabled{% endif %}">
+                    <a class="page-link" href="{{ url_for('audit_page', page=page+1, user=cur_user, action=cur_action) }}">下一页</a>
+                </li>
+            </ul>
+        </nav>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

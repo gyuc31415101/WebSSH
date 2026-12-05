@@ -22,7 +22,7 @@
         {% block head %}{% endblock %}
 
         <!-- 应用级补充样式：仅覆盖 Minia 未提供的部分（终端、总览图表等） -->
-        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261205f" rel="stylesheet" type="text/css">
+        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261205h" rel="stylesheet" type="text/css">
 
     </head>
 
@@ -86,6 +86,7 @@
                             <div class="dropdown-menu dropdown-menu-end">
                                 <!-- item-->
                                 <a class="dropdown-item" href="javascript:void(0);" onclick="wsOpenPwd()"><i class="mdi mdi-key-outline font-size-16 align-middle me-1"></i> 修改密码</a>
+                                <a class="dropdown-item" href="javascript:void(0);" onclick="wsOpen2fa()"><i class="mdi mdi-shield-check-outline font-size-16 align-middle me-1"></i> 两步验证</a>
                                 <div class="dropdown-divider"></div>
                                 <a class="dropdown-item" href="{{ url_for('logout') }}"><i class="mdi mdi-logout font-size-16 align-middle me-1"></i> 退出登录</a>
                             </div>
@@ -292,6 +293,47 @@
             </div>
         </div>
 
+        <!-- 两步验证（TOTP）设置 -->
+        <div class="modal fade" id="ws2faModal" tabindex="-1" aria-labelledby="ws2faModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="ws2faModalLabel">两步验证（TOTP）</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <!-- 未启用：展示二维码引导绑定 -->
+                        <div id="ws2faSetup" class="d-none">
+                            <p class="font-size-13 text-muted">使用验证器 App（Google Authenticator / Microsoft Authenticator / 1Password 等）扫描二维码，然后输入当前 6 位验证码完成启用。</p>
+                            <div class="text-center my-3" id="ws2faQr"></div>
+                            <div class="mb-3">
+                                <label class="form-label font-size-13">手动密钥（无法扫码时）</label>
+                                <input type="text" class="form-control ws-mono font-size-12" id="ws2faSecret" readonly>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label font-size-13">当前验证码</label>
+                                <input type="text" class="form-control ws-mono" id="ws2faCode" inputmode="numeric" maxlength="6" placeholder="6 位数字">
+                            </div>
+                            <button type="button" class="btn btn-primary w-100 waves-effect waves-light" onclick="ws2faEnable()">确认启用</button>
+                        </div>
+                        <!-- 已启用：关闭需密码 + 验证码 -->
+                        <div id="ws2faOff" class="d-none">
+                            <div class="alert alert-success py-2 font-size-13"><i class="mdi mdi-check-circle-outline me-1"></i>两步验证已启用，登录时需输入动态验证码。</div>
+                            <div class="mb-3">
+                                <label class="form-label font-size-13">登录密码</label>
+                                <input type="password" class="form-control" id="ws2faPwd">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label font-size-13">当前验证码</label>
+                                <input type="text" class="form-control ws-mono" id="ws2faOffCode" inputmode="numeric" maxlength="6" placeholder="6 位数字">
+                            </div>
+                            <button type="button" class="btn btn-soft-danger w-100 waves-effect" onclick="ws2faDisable()">关闭两步验证</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- 全局 Toast 容器 -->
         <div class="toast-container position-fixed top-0 end-0 p-3" id="wsToastArea" style="z-index: 1200;"></div>
 
@@ -356,6 +398,47 @@
             const data = await resp.json();
             toast(data.msg, data.ok);
             if (data.ok && wsPwdModal) wsPwdModal.hide();
+        }
+
+        /* ---------------- 两步验证 ---------------- */
+        let ws2faModal = null;
+        async function wsOpen2fa() {
+            ws2faModal = ws2faModal || new bootstrap.Modal(document.getElementById('ws2faModal'));
+            const st = await fetch('/api/2fa/status').then(r => r.json()).catch(() => ({enabled: false}));
+            document.getElementById('ws2faSetup').classList.toggle('d-none', st.enabled);
+            document.getElementById('ws2faOff').classList.toggle('d-none', !st.enabled);
+            if (!st.enabled) {
+                document.getElementById('ws2faQr').innerHTML = '<div class="spinner-border text-primary"></div>';
+                const r = await fetch('/api/2fa/setup', {method: 'POST'}).then(r => r.json()).catch(() => ({ok: false}));
+                if (r.ok) {
+                    document.getElementById('ws2faQr').innerHTML = r.svg;
+                    document.getElementById('ws2faSecret').value = r.secret;
+                } else {
+                    document.getElementById('ws2faQr').innerHTML = '<span class="text-danger">获取二维码失败</span>';
+                }
+                document.getElementById('ws2faCode').value = '';
+            } else {
+                document.getElementById('ws2faPwd').value = '';
+                document.getElementById('ws2faOffCode').value = '';
+            }
+            ws2faModal.show();
+        }
+        async function ws2faEnable() {
+            const r = await fetch('/api/2fa/enable', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({code: document.getElementById('ws2faCode').value.trim()}),
+            }).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+            toast(r.msg || (r.ok ? '已启用' : '启用失败'), r.ok);
+            if (r.ok && ws2faModal) ws2faModal.hide();
+        }
+        async function ws2faDisable() {
+            const r = await fetch('/api/2fa/disable', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({password: document.getElementById('ws2faPwd').value,
+                                      code: document.getElementById('ws2faOffCode').value.trim()}),
+            }).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+            toast(r.msg || (r.ok ? '已关闭' : '关闭失败'), r.ok);
+            if (r.ok && ws2faModal) ws2faModal.hide();
         }
         </script>
 

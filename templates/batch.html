@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% block title %}批量执行 - WebSSH 管理平台{% endblock %}
+
+{% block menu %}
+<li class="menu-title">管理</li>
+
+<li>
+    <a href="{{ url_for('index') }}">
+        <i class="mdi mdi-server-network"></i>
+        <span>服务器列表</span>
+    </a>
+</li>
+<li class="mm-active">
+    <a href="{{ url_for('batch_page') }}">
+        <i class="mdi mdi-console-network-outline"></i>
+        <span>批量执行</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('audit_page') }}">
+        <i class="mdi mdi-clipboard-text-clock-outline"></i>
+        <span>操作审计</span>
+    </a>
+</li>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+            <h4 class="mb-sm-0 font-size-18">批量执行命令</h4>
+            <div class="page-title-right">
+                <ol class="breadcrumb m-0">
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
+                    <li class="breadcrumb-item active">批量执行</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-4">
+        <div class="card">
+            <div class="card-header d-flex align-items-center">
+                <h5 class="card-title mb-0 font-size-15">选择服务器</h5>
+                <div class="ms-auto d-flex gap-1">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="batchPick(true)">全选</button>
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="batchPick(false)">清空</button>
+                </div>
+            </div>
+            <div class="card-body py-2 ws-batch-servers" id="batchServers">
+                {% set groups = servers | map(attribute='group_name') | unique | list %}
+                {% for g in groups %}
+                <div class="mb-2">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge badge-soft-secondary">{{ g or '未分组' }}</span>
+                        <a href="javascript:void(0);" class="font-size-12" onclick="batchPickGroup('{{ g }}')">选本组</a>
+                    </div>
+                    {% for s in servers if s.group_name == g %}
+                    <div class="form-check">
+                        <input class="form-check-input batch-sid" type="checkbox" value="{{ s.id }}" id="bs-{{ s.id }}" data-group="{{ g }}">
+                        <label class="form-check-label font-size-13" for="bs-{{ s.id }}">
+                            {{ s.name }} <span class="text-muted ws-mono font-size-12">{{ s.host }}</span>
+                            {% if s.need_cred %}<span class="badge badge-soft-warning font-size-11">待补凭据</span>{% endif %}
+                        </label>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-muted font-size-13 mb-0">暂无服务器，请先到服务器列表添加</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+                <h5 class="card-title mb-0 font-size-15">命令</h5>
+                <div class="ms-auto d-flex align-items-center gap-2">
+                    <label class="form-label mb-0 font-size-12 text-muted" for="batchTimeout">超时(秒)</label>
+                    <input type="number" class="form-control form-control-sm" id="batchTimeout" value="30" min="5" max="120" style="width:80px">
+                    <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="batchRunBtn" onclick="batchRun()">
+                        <i class="mdi mdi-play me-1"></i>执行
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <textarea class="form-control ws-mono" id="batchCmd" rows="5" spellcheck="false"
+                          placeholder="在所选服务器上并发执行的 Shell 命令，如：df -h && uptime"></textarea>
+                <div class="form-text">命令通过 SSH 并发执行（最多 8 路），请避免 shutdown、reboot 等危险操作；整批操作会记入审计。</div>
+            </div>
+        </div>
+
+        <div class="card mt-3 d-none" id="batchResultCard">
+            <div class="card-header d-flex align-items-center">
+                <h5 class="card-title mb-0 font-size-15">执行结果</h5>
+                <span class="ms-auto font-size-13" id="batchSummary"></span>
+            </div>
+            <div class="card-body py-2" id="batchResults"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const BATCH_SERVERS = {{ servers | tojson }};
+
+function batchPick(on) {
+    document.querySelectorAll('.batch-sid').forEach(c => c.checked = on);
+}
+function batchPickGroup(g) {
+    document.querySelectorAll('.batch-sid').forEach(c => { if (c.dataset.group === g) c.checked = true; });
+}
+
+async function batchRun() {
+    const ids = [...document.querySelectorAll('.batch-sid:checked')].map(c => +c.value);
+    const cmd = document.getElementById('batchCmd').value.trim();
+    if (!ids.length) { toast('请至少选择一台服务器', false); return; }
+    if (!cmd) { toast('请填写要执行的命令', false); return; }
+    if (!confirm(`在 ${ids.length} 台服务器上执行命令？\n\n${cmd.slice(0, 200)}`)) return;
+    const btn = document.getElementById('batchRunBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>执行中...';
+    try {
+        const r = await fetch('/api/batch/exec', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ids, cmd, timeout: +document.getElementById('batchTimeout').value || 30}),
+        }).then(x => x.json());
+        if (!r.ok) { toast(r.msg || '执行失败', false); return; }
+        renderBatchResults(r.results);
+    } catch (e) {
+        toast('请求失败: ' + e.message, false);
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="mdi mdi-play me-1"></i>执行';
+    }
+}
+
+function renderBatchResults(results) {
+    const nameOf = id => (BATCH_SERVERS.find(s => s.id === id) || {}).name || ('#' + id);
+    const okCount = results.filter(r => r.ok && !r.err).length;
+    document.getElementById('batchSummary').innerHTML =
+        `<span class="text-success">成功 ${okCount}</span> · <span class="text-danger">异常 ${results.length - okCount}</span>`;
+    document.getElementById('batchResults').innerHTML = results.map((r, i) => `
+        <div class="border rounded mb-2">
+            <div class="d-flex align-items-center gap-2 px-3 py-2" role="button" data-bs-toggle="collapse" data-bs-target="#br-${i}">
+                <span class="badge badge-soft-${r.ok ? (r.err ? 'warning' : 'success') : 'danger'}">${r.ok ? (r.err ? '有 stderr' : '成功') : '失败'}</span>
+                <b class="font-size-13">${esc(nameOf(r.id))}</b>
+                <span class="text-muted font-size-12 ms-auto">${r.secs}s</span>
+                <i class="mdi mdi-chevron-down text-muted"></i>
+            </div>
+            <div class="collapse ${i === 0 || !r.ok ? 'show' : ''}" id="br-${i}">
+                <pre class="ws-logview ws-logmodal border-top rounded-0 mb-0">${esc(r.out || '(无输出)')}${r.err ? '\n--- stderr ---\n' + esc(r.err) : ''}</pre>
+            </div>
+        </div>`).join('');
+    document.getElementById('batchResultCard').classList.remove('d-none');
+}
+</script>
+{% endblock %}

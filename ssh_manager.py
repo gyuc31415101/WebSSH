@@ -19,17 +19,21 @@ class SSHPool:
     def _connect(self, server):
         client = paramiko.SSHClient()
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        client.connect(
+        kwargs = dict(
             hostname=server['host'],
             port=int(server['port']),
             username=server['username'],
-            password=server['password'],
             timeout=15,
             allow_agent=False,
             look_for_keys=False,
             banner_timeout=20,
             auth_timeout=20,
         )
+        if server.get('auth_type') == 'key':
+            kwargs['pkey'] = _load_pkey(server)
+        else:
+            kwargs['password'] = server['password']
+        client.connect(**kwargs)
         return client
 
     def get_client(self, server_id):
@@ -70,6 +74,38 @@ class SSHPool:
             return True, '连接成功'
         except Exception as e:
             return False, str(e)
+
+    def is_active(self, server_id):
+        """池内缓存连接是否仍存活（不新建连接），用作在线判定辅助依据"""
+        with self._lock:
+            client = self._clients.get(server_id)
+        tr = client.get_transport() if client is not None else None
+        return bool(tr is not None and tr.is_active())
+
+    def probe(self, server):
+        """用给定参数临时连接：验证认证并执行命令取主机信息，不入池"""
+        client = self._connect(server)
+        try:
+            _, stdout, _ = client.exec_command('hostname; uname -sr', timeout=10)
+            info = ' '.join(stdout.read().decode('utf-8', 'replace').split())
+            return True, '连接成功', info
+        finally:
+            client.close()
+
+
+def _load_pkey(server):
+    """依次尝试常见私钥格式解析，支持 passphrase"""
+    key_text = server.get('private_key') or ''
+    if not key_text.strip():
+        raise ValueError('未配置私钥内容')
+    passphrase = server.get('key_passphrase') or None
+    last_err = None
+    for cls in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey, paramiko.DSSKey):
+        try:
+            return cls.from_private_key(io.StringIO(key_text), password=passphrase)
+        except Exception as e:
+            last_err = e
+    raise ValueError(f'私钥解析失败（格式或口令错误）: {last_err}')
 
 
 pool = SSHPool()
@@ -335,10 +371,14 @@ elif command -v firewall-cmd >/dev/null 2>&1; then
   echo "===TYPE==="; echo firewalld
   echo "===STATE==="; firewall-cmd --state 2>&1
   echo "===RULES==="; firewall-cmd --list-all 2>/dev/null
-else
+elif command -v iptables >/dev/null 2>&1; then
   echo "===TYPE==="; echo iptables
   echo "===STATE==="; echo active
   echo "===RULES==="; iptables -S INPUT 2>/dev/null | head -100
+else
+  echo "===TYPE==="; echo none
+  echo "===STATE==="; echo missing
+  echo "===RULES==="
 fi
 '''
 
@@ -349,6 +389,9 @@ def get_firewall(server_id):
     state_line = _section(out, 'STATE').strip()
     raw_rules = _section(out, 'RULES')
     rules = []
+    if fw_type == 'none':
+        return {'type': 'none', 'installed': False, 'active': False, 'rules': [],
+                'raw': out, 'note': '未检测到 ufw / firewalld / iptables', 'can_toggle': False}
     if fw_type == 'ufw':
         active = state_line.lower().endswith('active')
         for line in raw_rules.splitlines():
@@ -381,7 +424,7 @@ def get_firewall(server_id):
                               'dir': 'IN', 'target': m.group(3)})
         note = 'iptables 模式：规则即时生效但不持久化（重启失效）'
         can_toggle = False
-    return {'type': fw_type, 'active': active, 'rules': rules, 'raw': out,
+    return {'type': fw_type, 'installed': True, 'active': active, 'rules': rules, 'raw': out,
             'note': note, 'can_toggle': can_toggle}
 
 
@@ -392,8 +435,57 @@ def _split_port_proto(tok):
     return tok, '-'
 
 
+PKG_DETECT = r'''
+if command -v apt-get >/dev/null 2>&1; then echo apt
+elif command -v dnf >/dev/null 2>&1; then echo dnf
+elif command -v yum >/dev/null 2>&1; then echo yum
+elif command -v zypper >/dev/null 2>&1; then echo zypper
+elif command -v apk >/dev/null 2>&1; then echo apk
+else echo unknown; fi
+'''
+
+
+def _pkg_manager(server_id):
+    out, _ = exec_command(server_id, PKG_DETECT, timeout=15)
+    return out.strip()
+
+
+def _run_checked(client, cmd, timeout=300):
+    _, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+    err = stderr.read().decode('utf-8', 'replace').strip()
+    rc = stdout.channel.recv_exit_status()
+    if rc != 0:
+        raise IOError(f'命令失败({cmd}): {err[:300] or "exit " + str(rc)}')
+
+
+def install_firewall(server_id):
+    """未安装防火墙时自动安装并启用：apt/apk→ufw，其余→firewalld；
+    启用前先放行当前 SSH 端口，避免把自己锁在外面"""
+    if get_firewall(server_id).get('installed', True):
+        raise ValueError('防火墙已安装，无需重复安装')
+    pkg = _pkg_manager(server_id)
+    port = int(database.get_server(server_id)['port'])
+    if pkg in ('apt', 'apk'):
+        install = ('apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y ufw'
+                   if pkg == 'apt' else 'apk add ufw')
+        cmds = [install, f'ufw allow {port}/tcp', 'ufw --force enable']
+    elif pkg in ('dnf', 'yum', 'zypper'):
+        install = (f'{pkg} install -y firewalld' if pkg != 'zypper'
+                   else 'zypper -n install firewalld')
+        cmds = [install, 'systemctl enable --now firewalld',
+                f'firewall-cmd --permanent --add-port={port}/tcp', 'firewall-cmd --reload']
+    else:
+        raise IOError('无法识别包管理器（apt/dnf/yum/zypper/apk），请手动安装防火墙')
+    client, _ = pool.get_client(server_id)
+    for c in cmds:
+        _run_checked(client, c)
+    return get_firewall(server_id)
+
+
 def firewall_action(server_id, action, port=None, proto='tcp', num=None, rule_action=None):
     fw = get_firewall(server_id)
+    if not fw.get('installed', True):
+        raise ValueError('未安装防火墙，请先点击“自动安装防火墙”')
     fw_type = fw['type']
     cmds = []
     if action in ('allow', 'deny'):
@@ -916,3 +1008,236 @@ def _parse_stats(out):
     stats['io'] = {'read_rate': r_rate, 'write_rate': w_rate,
                    'read_total': r_tot, 'write_total': w_tot}
     return stats
+
+
+# ---------------- 文件增强：压缩 / 解压 / 权限 / 搜索 / 预览 ----------------
+
+def compress(server_id, paths, dest, fmt='tar'):
+    """将同一目录下的多个路径打包到 dest（绝对路径），返回实际产物路径"""
+    import shlex
+    if not paths:
+        raise ValueError('未选择文件')
+    base = None
+    rels = []
+    for p in paths:
+        d, n = p.rstrip('/').rsplit('/', 1) if '/' in p.rstrip('/') else ('/', p)
+        d = d or '/'
+        if base is None:
+            base = d
+        if d != base:
+            raise ValueError('批量打包仅支持同一目录下的文件')
+        rels.append(n)
+    quoted = ' '.join(shlex.quote(r) for r in rels)
+    if fmt == 'zip':
+        has_zip, _ = exec_command(server_id, 'command -v zip')
+        if has_zip.strip():
+            cmd = f'cd {shlex.quote(base)} && zip -r -q {shlex.quote(dest)} {quoted}'
+        else:
+            fmt = 'tar'  # 未安装 zip 时回退 tar.gz
+            dest = re.sub(r'\.zip$', '.tar.gz', dest)
+    if fmt != 'zip':
+        if not dest.endswith(('.tar.gz', '.tgz')):
+            dest += '.tar.gz'
+        cmd = f'tar czf {shlex.quote(dest)} -C {shlex.quote(base)} {quoted}'
+    out, err = exec_command(server_id, cmd, timeout=300)
+    if err.strip() and 'Removing leading' not in err:
+        raise IOError(err.strip()[:300])
+    return dest
+
+
+def extract(server_id, path):
+    """按扩展名解压到同级同名目录，返回解压目录"""
+    import shlex
+    low = path.lower()
+    parent = path.rsplit('/', 1)[0] or '/'
+    name = path.rsplit('/', 1)[-1]
+    if low.endswith(('.tar.gz', '.tgz', '.tar.bz2', '.tar.xz', '.tar')):
+        stem = re.sub(r'\.(tar\.gz|tgz|tar\.bz2|tar\.xz|tar)$', '', name, flags=re.I)
+        dest = parent.rstrip('/') + '/' + stem + '_extracted'
+        cmd = f'mkdir -p {shlex.quote(dest)} && tar xf {shlex.quote(path)} -C {shlex.quote(dest)}'
+    elif low.endswith('.zip'):
+        stem = re.sub(r'\.zip$', '', name, flags=re.I)
+        dest = parent.rstrip('/') + '/' + stem + '_extracted'
+        cmd = f'unzip -o -q {shlex.quote(path)} -d {shlex.quote(dest)}'
+    else:
+        raise ValueError('仅支持 tar.gz / tgz / tar.bz2 / tar.xz / tar / zip')
+    out, err = exec_command(server_id, cmd, timeout=300)
+    if err.strip():
+        raise IOError(err.strip()[:300])
+    return dest
+
+
+def chmod_path(server_id, path, mode):
+    if not re.match(r'^[0-7]{3,4}$', str(mode)):
+        raise ValueError('权限需为 3~4 位八进制，如 755')
+    sftp = _sftp(server_id)
+    try:
+        sftp.chmod(path, int(str(mode), 8))
+    finally:
+        sftp.close()
+
+
+def chown_path(server_id, path, user, group=''):
+    import shlex
+    if not re.match(r'^[\w.-]+$', user or ''):
+        raise ValueError('属主名称非法')
+    if group and not re.match(r'^[\w.-]+$', group):
+        raise ValueError('属组名称非法')
+    owner = user + (':' + group if group else '')
+    out, err = exec_command(server_id, f'chown {shlex.quote(owner)} -- {shlex.quote(path)}')
+    if err.strip():
+        raise IOError(err.strip()[:300])
+
+
+def search_files(server_id, path, pattern):
+    import shlex
+    if not pattern.strip():
+        raise ValueError('请输入搜索关键字')
+    cmd = (f'find {shlex.quote(path)} -maxdepth 3 -iname {shlex.quote("*" + pattern.strip() + "*")}'
+           ' 2>/dev/null | head -200')
+    out, _ = exec_command(server_id, cmd, timeout=15)
+    results = []
+    for line in out.splitlines():
+        p = line.strip()
+        if p:
+            results.append({'path': p, 'name': p.rsplit('/', 1)[-1]})
+    return results
+
+
+IMAGE_EXTS = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+              '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+              '.bmp': 'image/bmp', '.ico': 'image/x-icon'}
+
+
+def read_image(server_id, path, max_bytes=10 * 1024 * 1024):
+    ext = '.' + path.rsplit('.', 1)[-1].lower() if '.' in path else ''
+    mime = IMAGE_EXTS.get(ext)
+    if not mime:
+        raise ValueError('不支持的图片格式')
+    sftp = _sftp(server_id)
+    try:
+        st = sftp.stat(path)
+        if st.st_size > max_bytes:
+            raise ValueError('图片超过 10MB，请下载后查看')
+        with sftp.open(path, 'rb') as f:
+            data = f.read()
+        return data, mime
+    finally:
+        sftp.close()
+
+
+# ---------------- systemd 服务管理 ----------------
+
+SERVICE_ACTIONS = ('start', 'stop', 'restart', 'enable', 'disable')
+
+
+def list_services(server_id):
+    out, _ = exec_command(
+        server_id,
+        'systemctl list-units --type=service --all --no-pager --plain --no-legend 2>/dev/null',
+        timeout=25)
+    services = []
+    for line in out.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) >= 4 and parts[0].endswith('.service'):
+            services.append({'name': parts[0], 'load': parts[1], 'active': parts[2],
+                             'sub': parts[3], 'desc': parts[4] if len(parts) > 4 else ''})
+    return services
+
+
+def service_action(server_id, name, action):
+    import shlex
+    if action not in SERVICE_ACTIONS:
+        raise ValueError('无效操作')
+    if not re.match(r'^[a-zA-Z0-9@._\\-]+$', name or ''):
+        raise ValueError('服务名非法')
+    out, err = exec_command(server_id, f'systemctl {action} {shlex.quote(name)}', timeout=60)
+    if err.strip():
+        raise IOError(err.strip()[:300])
+    return out
+
+
+# ---------------- Docker 管理 ----------------
+
+DOCKER_ACTIONS = ('start', 'stop', 'restart', 'rm')
+
+
+def docker_available(server_id):
+    out, _ = exec_command(server_id, 'command -v docker')
+    return bool(out.strip())
+
+
+def install_docker(server_id):
+    """自动安装 Docker：优先官方脚本（Aliyun 镜像），失败回退发行版包源；装完启用服务"""
+    if docker_available(server_id):
+        raise ValueError('Docker 已安装，无需重复安装')
+    pkg = _pkg_manager(server_id)
+    fallback = {'apt': 'apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io',
+                'dnf': 'dnf install -y docker', 'yum': 'yum install -y docker',
+                'zypper': 'zypper -n install docker', 'apk': 'apk add docker'}.get(pkg)
+    if not fallback:
+        raise IOError('无法识别包管理器（apt/dnf/yum/zypper/apk），请手动安装 Docker')
+    client, _ = pool.get_client(server_id)
+    script = ('if command -v curl >/dev/null 2>&1; then '
+              'curl -fsSL https://get.docker.com | sh -s docker --mirror Aliyun; '
+              'else echo NO_CURL; fi')
+    _, stdout, stderr = client.exec_command(script, timeout=900)
+    out = stdout.read().decode('utf-8', 'replace')
+    err = stderr.read().decode('utf-8', 'replace').strip()
+    rc = stdout.channel.recv_exit_status()
+    if rc != 0 or 'NO_CURL' in out:
+        _run_checked(client, fallback, timeout=900)
+    _run_checked(client, 'systemctl enable --now docker 2>/dev/null || service docker start', timeout=120)
+    if not docker_available(server_id):
+        raise IOError('安装流程结束但未检测到 docker 命令，请手动检查')
+    return {'installed': True}
+
+
+def _docker_json_rows(server_id, cmd):
+    import json as _json
+    out, err = exec_command(server_id, cmd, timeout=30)
+    rows = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(_json.loads(line))
+        except ValueError:
+            pass
+    if not rows and err.strip():
+        raise IOError(err.strip()[:300])
+    return rows
+
+
+def docker_list(server_id):
+    return _docker_json_rows(server_id, "docker ps -a --format '{{json .}}'")
+
+
+def docker_images(server_id):
+    return _docker_json_rows(server_id, "docker images --format '{{json .}}'")
+
+
+def docker_action(server_id, cid, action):
+    import shlex
+    if action not in DOCKER_ACTIONS:
+        raise ValueError('无效操作')
+    if not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]*$', cid or ''):
+        raise ValueError('容器 ID 非法')
+    cmd = f'docker rm -f {shlex.quote(cid)}' if action == 'rm' \
+        else f'docker {action} {shlex.quote(cid)}'
+    out, err = exec_command(server_id, cmd, timeout=60)
+    if err.strip():
+        raise IOError(err.strip()[:300])
+    return out
+
+
+def docker_logs(server_id, cid, lines=200):
+    import shlex
+    if not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]*$', cid or ''):
+        raise ValueError('容器 ID 非法')
+    lines = max(10, min(int(lines), 2000))
+    out, err = exec_command(server_id,
+                            f'docker logs --tail {lines} {shlex.quote(cid)} 2>&1', timeout=30)
+    return out or err or '(无日志)'
+

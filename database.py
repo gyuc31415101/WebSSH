@@ -1,7 +1,10 @@
-"""SQLite 数据层：管理员账户与 Linux 服务器信息"""
+"""SQLite 数据层：账户、服务器、审计、快捷命令、监控历史与告警"""
 import os
 import sqlite3
+import time
 from werkzeug.security import generate_password_hash, check_password_hash
+
+import security
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'webssh.db')
 
@@ -12,8 +15,16 @@ def get_db():
     return conn
 
 
+def _add_columns(cur, table, cols):
+    """检测缺列后 ALTER TABLE 追加，兼容旧库"""
+    existing = {r[1] for r in cur.execute(f'PRAGMA table_info({table})')}
+    for name, ddl in cols.items():
+        if name not in existing:
+            cur.execute(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}')
+
+
 def init_db():
-    """初始化表结构，并创建默认管理员 admin/admin123"""
+    """初始化表结构，迁移旧库，并创建默认管理员 admin/admin123"""
     conn = get_db()
     cur = conn.cursor()
     cur.executescript('''
@@ -29,7 +40,7 @@ def init_db():
             host TEXT NOT NULL,
             port INTEGER NOT NULL DEFAULT 22,
             username TEXT NOT NULL,
-            password TEXT NOT NULL,
+            password TEXT NOT NULL DEFAULT '',
             remark TEXT DEFAULT '',
             created_at TEXT DEFAULT (datetime('now','localtime'))
         );
@@ -58,7 +69,63 @@ def init_db():
             post_data TEXT DEFAULT '',
             created_at TEXT DEFAULT (datetime('now','localtime'))
         );
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL,
+            ip TEXT DEFAULT '',
+            action TEXT NOT NULL,
+            target TEXT DEFAULT '',
+            detail TEXT DEFAULT '',
+            created_at TEXT DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS snippets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS stats_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id INTEGER NOT NULL,
+            ts INTEGER NOT NULL,
+            cpu REAL DEFAULT 0,
+            mem REAL DEFAULT 0,
+            disk REAL DEFAULT 0,
+            load1 REAL DEFAULT 0,
+            rx INTEGER DEFAULT 0,
+            tx INTEGER DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_stats_sid_ts ON stats_history(server_id, ts);
+        CREATE TABLE IF NOT EXISTS alert_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id INTEGER NOT NULL,
+            metric TEXT NOT NULL,
+            threshold REAL NOT NULL,
+            webhook TEXT NOT NULL,
+            enabled INTEGER DEFAULT 1,
+            created_at TEXT DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS alert_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule_id INTEGER NOT NULL,
+            server_id INTEGER NOT NULL,
+            metric TEXT NOT NULL,
+            value REAL NOT NULL,
+            created_at TEXT DEFAULT (datetime('now','localtime'))
+        );
     ''')
+    _add_columns(cur, 'servers', {
+        'auth_type': "TEXT DEFAULT 'password'",
+        'private_key': "TEXT DEFAULT ''",
+        'key_passphrase': "TEXT DEFAULT ''",
+        'group_name': "TEXT DEFAULT ''",
+    })
+    _add_columns(cur, 'users', {'totp_secret': "TEXT DEFAULT ''"})
+    # 存量明文密码一次性迁移为密文
+    for row in cur.execute('SELECT id, password FROM servers').fetchall():
+        if row['password'] and not row['password'].startswith(security.ENC_PREFIX):
+            cur.execute('UPDATE servers SET password = ? WHERE id = ?',
+                        (security.encrypt(row['password']), row['id']))
     cur.execute('SELECT COUNT(*) FROM users')
     if cur.fetchone()[0] == 0:
         cur.execute('INSERT INTO users (username, password_hash) VALUES (?, ?)',
@@ -66,6 +133,8 @@ def init_db():
     conn.commit()
     conn.close()
 
+
+# ---------------- 账户 ----------------
 
 def verify_login(username, password):
     conn = get_db()
@@ -87,43 +156,82 @@ def change_password(username, old_password, new_password):
     return True
 
 
+def get_user(username):
+    conn = get_db()
+    row = conn.execute('SELECT * FROM users WHERE username = ?', (username,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def set_totp_secret(username, secret):
+    conn = get_db()
+    conn.execute('UPDATE users SET totp_secret = ? WHERE username = ?', (secret, username))
+    conn.commit()
+    conn.close()
+
+
 # ---------------- 服务器 CRUD ----------------
+
+_SENSITIVE = ('password', 'private_key', 'key_passphrase')
+
+
+def _decrypt_server(row):
+    d = dict(row)
+    for k in _SENSITIVE:
+        d[k] = security.decrypt(d.get(k) or '')
+    return d
+
 
 def list_servers():
     conn = get_db()
     rows = conn.execute('SELECT * FROM servers ORDER BY id').fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    return [_decrypt_server(r) for r in rows]
 
 
 def get_server(server_id):
     conn = get_db()
     row = conn.execute('SELECT * FROM servers WHERE id = ?', (server_id,)).fetchone()
     conn.close()
-    return dict(row) if row else None
+    return _decrypt_server(row) if row else None
 
 
-def add_server(name, host, port, username, password, remark=''):
+def add_server(name, host, port, username, password, remark='',
+               auth_type='password', private_key='', key_passphrase='', group_name=''):
     conn = get_db()
     cur = conn.execute(
-        'INSERT INTO servers (name, host, port, username, password, remark) VALUES (?,?,?,?,?,?)',
-        (name, host, int(port), username, password, remark))
+        'INSERT INTO servers (name, host, port, username, password, remark, '
+        'auth_type, private_key, key_passphrase, group_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        (name, host, int(port), username, security.encrypt(password), remark,
+         auth_type, security.encrypt(private_key), security.encrypt(key_passphrase), group_name))
     conn.commit()
     sid = cur.lastrowid
     conn.close()
     return sid
 
 
-def update_server(server_id, name, host, port, username, password, remark=''):
+def update_server(server_id, name, host, port, username, password, remark='',
+                  auth_type=None, private_key=None, key_passphrase=None, group_name=None):
+    """password / private_key 传 None 或空串表示不修改原值"""
     conn = get_db()
-    if password:  # 留空表示不修改密码
-        conn.execute(
-            'UPDATE servers SET name=?, host=?, port=?, username=?, password=?, remark=? WHERE id=?',
-            (name, host, int(port), username, password, remark, server_id))
-    else:
-        conn.execute(
-            'UPDATE servers SET name=?, host=?, port=?, username=?, remark=? WHERE id=?',
-            (name, host, int(port), username, remark, server_id))
+    sets = ['name=?', 'host=?', 'port=?', 'username=?', 'remark=?']
+    vals = [name, host, int(port), username, remark]
+    if password:
+        sets.append('password=?')
+        vals.append(security.encrypt(password))
+    if auth_type is not None:
+        sets.append('auth_type=?')
+        vals.append(auth_type)
+    if private_key:
+        sets.append('private_key=?')
+        vals.append(security.encrypt(private_key))
+    if key_passphrase is not None and key_passphrase != '':
+        sets.append('key_passphrase=?')
+        vals.append(security.encrypt(key_passphrase))
+    if group_name is not None:
+        sets.append('group_name=?')
+        vals.append(group_name)
+    conn.execute(f'UPDATE servers SET {", ".join(sets)} WHERE id=?', vals + [server_id])
     conn.commit()
     conn.close()
 
@@ -131,8 +239,181 @@ def update_server(server_id, name, host, port, username, password, remark=''):
 def delete_server(server_id):
     conn = get_db()
     conn.execute('DELETE FROM servers WHERE id = ?', (server_id,))
+    conn.execute('DELETE FROM stats_history WHERE server_id = ?', (server_id,))
+    conn.execute('DELETE FROM alert_rules WHERE server_id = ?', (server_id,))
     conn.commit()
     conn.close()
+
+
+# ---------------- 操作审计 ----------------
+
+def audit(username, ip, action, target='', detail=''):
+    conn = get_db()
+    conn.execute('INSERT INTO audit_logs (username, ip, action, target, detail) VALUES (?,?,?,?,?)',
+                 (username or '-', ip or '-', action, str(target)[:200], str(detail)[:500]))
+    conn.execute('DELETE FROM audit_logs WHERE id <= '
+                 '(SELECT MAX(id) FROM audit_logs) - 5000')
+    conn.commit()
+    conn.close()
+
+
+def list_audit(username=None, action=None, page=1, per_page=50):
+    conn = get_db()
+    where, vals = [], []
+    if username:
+        where.append('username = ?')
+        vals.append(username)
+    if action:
+        where.append('action = ?')
+        vals.append(action)
+    cond = ('WHERE ' + ' AND '.join(where)) if where else ''
+    total = conn.execute(f'SELECT COUNT(*) FROM audit_logs {cond}', vals).fetchone()[0]
+    rows = conn.execute(
+        f'SELECT * FROM audit_logs {cond} ORDER BY id DESC LIMIT ? OFFSET ?',
+        vals + [per_page, (max(1, page) - 1) * per_page]).fetchall()
+    users = [r[0] for r in conn.execute('SELECT DISTINCT username FROM audit_logs')]
+    actions = [r[0] for r in conn.execute('SELECT DISTINCT action FROM audit_logs')]
+    conn.close()
+    return {'rows': [dict(r) for r in rows], 'total': total,
+            'users': users, 'actions': actions}
+
+
+# ---------------- 快捷命令 ----------------
+
+def list_snippets():
+    conn = get_db()
+    rows = conn.execute('SELECT * FROM snippets ORDER BY id').fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def add_snippet(name, content):
+    conn = get_db()
+    cur = conn.execute('INSERT INTO snippets (name, content) VALUES (?,?)', (name, content))
+    conn.commit()
+    sid = cur.lastrowid
+    conn.close()
+    return sid
+
+
+def delete_snippet(snippet_id):
+    conn = get_db()
+    conn.execute('DELETE FROM snippets WHERE id = ?', (snippet_id,))
+    conn.commit()
+    conn.close()
+
+
+# ---------------- 监控历史 ----------------
+
+def add_stats(server_id, cpu, mem, disk, load1, rx, tx):
+    conn = get_db()
+    conn.execute('INSERT INTO stats_history (server_id, ts, cpu, mem, disk, load1, rx, tx) '
+                 'VALUES (?,?,?,?,?,?,?,?)',
+                 (server_id, int(time.time()), cpu, mem, disk, load1, rx, tx))
+    conn.commit()
+    conn.close()
+
+
+def get_history(server_id, seconds, max_points=300):
+    conn = get_db()
+    rows = conn.execute(
+        'SELECT ts, cpu, mem, disk, load1, rx, tx FROM stats_history '
+        'WHERE server_id = ? AND ts >= ? ORDER BY ts',
+        (server_id, int(time.time()) - seconds)).fetchall()
+    conn.close()
+    rows = [dict(r) for r in rows]
+    if len(rows) > max_points:  # 均匀降采样
+        step = len(rows) / max_points
+        rows = [rows[int(i * step)] for i in range(max_points)]
+    return rows
+
+
+def latest_stats():
+    """各服务器最近一条采样，供首页汇总"""
+    conn = get_db()
+    rows = conn.execute(
+        'SELECT h.* FROM stats_history h JOIN '
+        '(SELECT server_id, MAX(ts) AS mt FROM stats_history GROUP BY server_id) m '
+        'ON h.server_id = m.server_id AND h.ts = m.mt').fetchall()
+    conn.close()
+    return {r['server_id']: dict(r) for r in rows}
+
+
+def spark_stats(server_id, n=30):
+    conn = get_db()
+    rows = conn.execute(
+        'SELECT cpu FROM stats_history WHERE server_id = ? ORDER BY ts DESC LIMIT ?',
+        (server_id, n)).fetchall()
+    conn.close()
+    return [r['cpu'] for r in reversed(rows)]
+
+
+def purge_stats(keep_seconds=7 * 86400):
+    conn = get_db()
+    conn.execute('DELETE FROM stats_history WHERE ts < ?', (int(time.time()) - keep_seconds,))
+    conn.commit()
+    conn.close()
+
+
+# ---------------- 告警 ----------------
+
+def list_rules(server_id):
+    conn = get_db()
+    rows = conn.execute('SELECT * FROM alert_rules WHERE server_id = ? ORDER BY id',
+                        (server_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def all_rules():
+    conn = get_db()
+    rows = conn.execute('SELECT * FROM alert_rules WHERE enabled = 1').fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def add_rule(server_id, metric, threshold, webhook):
+    conn = get_db()
+    cur = conn.execute('INSERT INTO alert_rules (server_id, metric, threshold, webhook) '
+                       'VALUES (?,?,?,?)', (server_id, metric, threshold, webhook))
+    conn.commit()
+    rid = cur.lastrowid
+    conn.close()
+    return rid
+
+
+def update_rule(rule_id, **kw):
+    conn = get_db()
+    sets = ', '.join(f'{k} = ?' for k in kw)
+    conn.execute(f'UPDATE alert_rules SET {sets} WHERE id = ?', list(kw.values()) + [rule_id])
+    conn.commit()
+    conn.close()
+
+
+def delete_rule(rule_id):
+    conn = get_db()
+    conn.execute('DELETE FROM alert_rules WHERE id = ?', (rule_id,))
+    conn.execute('DELETE FROM alert_events WHERE rule_id = ?', (rule_id,))
+    conn.commit()
+    conn.close()
+
+
+def add_alert_event(rule_id, server_id, metric, value):
+    conn = get_db()
+    conn.execute('INSERT INTO alert_events (rule_id, server_id, metric, value) VALUES (?,?,?,?)',
+                 (rule_id, server_id, metric, value))
+    conn.execute('DELETE FROM alert_events WHERE id <= '
+                 '(SELECT MAX(id) FROM alert_events) - 2000')
+    conn.commit()
+    conn.close()
+
+
+def list_alert_events(server_id, limit=50):
+    conn = get_db()
+    rows = conn.execute('SELECT * FROM alert_events WHERE server_id = ? ORDER BY id DESC LIMIT ?',
+                        (server_id, limit)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 
 # ---------------- IP 屏蔽 ----------------
@@ -164,7 +445,6 @@ def remove_block(server_id, ip):
 
 
 def expired_blocks():
-    import time
     conn = get_db()
     rows = conn.execute(
         'SELECT * FROM ip_blocks WHERE expire_at IS NOT NULL AND expire_at < ?',
