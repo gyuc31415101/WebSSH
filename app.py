@@ -14,6 +14,7 @@ from flask import (Flask, render_template, request, redirect, url_for, session,
 from flask_sock import Sock
 
 import database
+import docker_manager
 import ssh_manager
 from ssh_manager import pool
 
@@ -390,7 +391,11 @@ def ws_terminal(ws, sid):
         return
     ws.send(f'\x1b[32m已连接 {server["username"]}@{server["host"]}:{server["port"]}\x1b[0m\r\n')
     _mark_seen(sid)
+    _ws_pipe(ws, chan)
 
+
+def _ws_pipe(ws, chan):
+    """WebSocket 与 paramiko channel 双向桥接（终端/容器 exec 共用）"""
     stop = threading.Event()
     out_q = queue.Queue()
 
@@ -458,6 +463,23 @@ def ws_terminal(ws, sid):
             ws.close()
         except Exception:
             pass
+
+
+@sock.route('/ws/docker/<int:sid>/<cid>')
+def ws_docker_exec(ws, sid, cid):
+    if not session.get('username'):
+        ws.send('\r\n\x1b[31m未登录\x1b[0m\r\n')
+        ws.close()
+        return
+    try:
+        chan = docker_manager.exec_shell(sid, cid)
+    except Exception as e:
+        ws.send(f'\r\n\x1b[31m连接失败: {_friendly_ssh_err(e)}\x1b[0m\r\n')
+        ws.close()
+        return
+    ws.send(f'\x1b[32m已进入容器 {cid}\x1b[0m\r\n')
+    _mark_seen(sid)
+    _ws_pipe(ws, chan)
 
 
 # ---------------- 文件管理 API ----------------
@@ -910,6 +932,45 @@ def api_bans_remove(sid):
     return jsonify({'ok': True, 'bans': database.list_blocks(sid), 'msg': f'已解除 {ip}'})
 
 
+@app.route('/api/servers/<int:sid>/bans/batch', methods=['POST'])
+@login_required
+def api_bans_batch(sid):
+    """批量屏蔽 / 解除 IP：逐个执行防火墙命令，单个失败不影响其余"""
+    import time as _time
+    d = request.get_json(silent=True) or {}
+    action = d.get('action')
+    ips = list(dict.fromkeys(str(x).strip() for x in (d.get('ips') or []) if str(x).strip()))
+    dur = d.get('duration', 'perm')
+    if action not in ('add', 'remove') or not ips:
+        return jsonify({'ok': False, 'msg': '参数错误'})
+    if action == 'add' and dur not in ssh_manager.BAN_DURATIONS:
+        return jsonify({'ok': False, 'msg': '无效的屏蔽时长'})
+    if action == 'add':  # 已在屏蔽列表中的 IP 直接跳过，避免重复插入规则
+        existing = {b['ip'] for b in database.list_blocks(sid)}
+        ips = [ip for ip in ips if ip not in existing]
+        if not ips:
+            return jsonify({'ok': True, 'results': [], 'bans': database.list_blocks(sid),
+                            'msg': '所选 IP 均已在屏蔽列表中'})
+    _err_logger.info(f'ban batch {action} sid={sid} user={session.get("username")} ips={ips} duration={dur}')
+    _audit('批量屏蔽 IP' if action == 'add' else '批量解除屏蔽', sid, ', '.join(ips))
+    results = []
+    for ip in ips:
+        try:
+            if action == 'add':
+                ssh_manager.block_ip(sid, ip, dur)
+                secs = ssh_manager.BAN_DURATIONS[dur]
+                database.add_block(sid, ip, dur, int(_time.time()) + secs if secs else None)
+            else:
+                ssh_manager.unblock_ip(sid, ip)
+                database.remove_block(sid, ip)
+            results.append({'ip': ip, 'ok': True})
+        except Exception as e:
+            results.append({'ip': ip, 'ok': False, 'msg': str(e)})
+    ok_n = sum(1 for x in results if x['ok'])
+    return jsonify({'ok': ok_n > 0, 'results': results, 'bans': database.list_blocks(sid),
+                    'msg': f'成功 {ok_n}/{len(ips)}'})
+
+
 def _ban_sweeper():
     """每分钟检查到期屏蔽，自动解除防火墙规则并清理记录"""
     import time as _time
@@ -1199,6 +1260,296 @@ def api_docker_logs(sid):
         return jsonify({'ok': True, 'content': ssh_manager.docker_logs(sid, cid, lines)})
     except Exception as e:
         return jsonify({'ok': False, 'msg': str(e)})
+
+
+# ---------------- Docker 管理（增强） ----------------
+
+def _dk(fn):
+    """Docker 管理 API 统一异常转 JSON"""
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(sid, *args, **kwargs):
+        try:
+            return fn(sid, *args, **kwargs)
+        except Exception as e:
+            pool.drop(sid)
+            return jsonify({'ok': False, 'msg': str(e)})
+    return wrapper
+
+
+@app.route('/api/servers/<int:sid>/docker/overview')
+@login_required
+@_dk
+def api_dk_overview(sid):
+    return jsonify({'ok': True, **docker_manager.overview(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/stats')
+@login_required
+@_dk
+def api_dk_stats(sid):
+    return jsonify({'ok': True, 'stats': docker_manager.stats(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/containers')
+@login_required
+@_dk
+def api_dk_containers(sid):
+    return jsonify({'ok': True, 'containers': docker_manager.containers(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/inspect')
+@login_required
+@_dk
+def api_dk_inspect(sid):
+    return jsonify({'ok': True, 'detail': docker_manager.inspect(sid, request.args.get('id', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/run', methods=['POST'])
+@login_required
+@_dk
+def api_dk_run(sid):
+    d = request.get_json(silent=True) or {}
+    _audit('创建容器', sid, d.get('image', ''))
+    return jsonify({'ok': True, 'id': docker_manager.run_container(sid, d)})
+
+
+@app.route('/api/servers/<int:sid>/docker/batch', methods=['POST'])
+@login_required
+@_dk
+def api_dk_batch(sid):
+    d = request.get_json(silent=True) or {}
+    _audit('Docker 批量', sid, f"{d.get('action')} x{len(d.get('ids') or [])}")
+    return jsonify({'ok': True, 'results': docker_manager.batch(sid, d.get('ids'), d.get('action'))})
+
+
+@app.route('/api/servers/<int:sid>/docker/prune', methods=['POST'])
+@login_required
+@_dk
+def api_dk_prune(sid):
+    _audit('清理容器', sid, '')
+    return jsonify({'ok': True, 'msg': docker_manager.prune_containers(sid).strip()[-200:]})
+
+
+@app.route('/api/servers/<int:sid>/docker/hub')
+@login_required
+@_dk
+def api_dk_hub(sid):
+    return jsonify({'ok': True, 'results': docker_manager.hub_search(request.args.get('q', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/pull', methods=['POST'])
+@login_required
+@_dk
+def api_dk_pull(sid):
+    image = (request.get_json(silent=True) or {}).get('image', '')
+    _audit('拉取镜像', sid, image)
+    return jsonify({'ok': True, 'msg': docker_manager.pull(sid, image)})
+
+
+@app.route('/api/servers/<int:sid>/docker/images')
+@login_required
+@_dk
+def api_dk_images(sid):
+    return jsonify({'ok': True, 'images': docker_manager.images(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/image/rm', methods=['POST'])
+@login_required
+@_dk
+def api_dk_image_rm(sid):
+    ids = (request.get_json(silent=True) or {}).get('ids') or []
+    _audit('删除镜像', sid, ','.join(ids)[:120])
+    docker_manager.image_rm(sid, ids)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/docker/image/prune', methods=['POST'])
+@login_required
+@_dk
+def api_dk_image_prune(sid):
+    _audit('清理悬空镜像', sid, '')
+    return jsonify({'ok': True, 'msg': docker_manager.image_prune(sid).strip()[-200:]})
+
+
+@app.route('/api/servers/<int:sid>/docker/image/save', methods=['POST'])
+@login_required
+@_dk
+def api_dk_image_save(sid):
+    image = (request.get_json(silent=True) or {}).get('image', '')
+    _audit('导出镜像', sid, image)
+    return jsonify({'ok': True, **docker_manager.image_save(sid, image)})
+
+
+@app.route('/api/servers/<int:sid>/docker/compose')
+@login_required
+@_dk
+def api_dk_compose(sid):
+    return jsonify({'ok': True, 'projects': docker_manager.compose_list(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/compose/containers')
+@login_required
+@_dk
+def api_dk_compose_containers(sid):
+    return jsonify({'ok': True, 'containers': docker_manager.compose_containers(
+        sid, request.args.get('project', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/compose/file', methods=['GET', 'POST'])
+@login_required
+@_dk
+def api_dk_compose_file(sid):
+    if request.method == 'GET':
+        return jsonify({'ok': True, **docker_manager.compose_file_read(
+            sid, request.args.get('project', ''))})
+    d = request.get_json(silent=True) or {}
+    _audit('修改编排配置', sid, d.get('project', ''))
+    return jsonify({'ok': True, **docker_manager.compose_file_write(
+        sid, d.get('project', ''), d.get('content', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/compose/action', methods=['POST'])
+@login_required
+@_dk
+def api_dk_compose_action(sid):
+    d = request.get_json(silent=True) or {}
+    _audit('编排操作', sid, f"{d.get('action')} {d.get('project')}")
+    return jsonify({'ok': True, 'log': docker_manager.compose_action(
+        sid, d.get('project', ''), d.get('action', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/compose/create', methods=['POST'])
+@login_required
+@_dk
+def api_dk_compose_create(sid):
+    d = request.get_json(silent=True) or {}
+    _audit('添加编排', sid, d.get('name', ''))
+    return jsonify({'ok': True, **docker_manager.compose_create(
+        sid, d.get('name', ''), d.get('directory', ''), d.get('content', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/compose/logs')
+@login_required
+@_dk
+def api_dk_compose_logs(sid):
+    return jsonify({'ok': True, 'content': docker_manager.compose_logs(
+        sid, request.args.get('project', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/networks', methods=['GET', 'POST'])
+@login_required
+@_dk
+def api_dk_networks(sid):
+    if request.method == 'GET':
+        return jsonify({'ok': True, 'networks': docker_manager.networks(sid)})
+    d = request.get_json(silent=True) or {}
+    _audit('添加网络', sid, d.get('name', ''))
+    return jsonify({'ok': True, 'id': docker_manager.network_create(
+        sid, d.get('name', ''), d.get('driver', 'bridge'),
+        d.get('subnet', ''), d.get('gateway', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/networks/rm', methods=['POST'])
+@login_required
+@_dk
+def api_dk_network_rm(sid):
+    name = (request.get_json(silent=True) or {}).get('name', '')
+    _audit('删除网络', sid, name)
+    docker_manager.network_rm(sid, name)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/docker/networks/prune', methods=['POST'])
+@login_required
+@_dk
+def api_dk_network_prune(sid):
+    _audit('清理网络', sid, '')
+    return jsonify({'ok': True, 'msg': docker_manager.network_prune(sid).strip()[-200:]})
+
+
+@app.route('/api/servers/<int:sid>/docker/volumes', methods=['GET', 'POST'])
+@login_required
+@_dk
+def api_dk_volumes(sid):
+    if request.method == 'GET':
+        return jsonify({'ok': True, 'volumes': docker_manager.volumes(sid)})
+    d = request.get_json(silent=True) or {}
+    _audit('添加存储卷', sid, d.get('name', ''))
+    return jsonify({'ok': True, 'id': docker_manager.volume_create(sid, d.get('name', ''))})
+
+
+@app.route('/api/servers/<int:sid>/docker/volumes/rm', methods=['POST'])
+@login_required
+@_dk
+def api_dk_volume_rm(sid):
+    name = (request.get_json(silent=True) or {}).get('name', '')
+    _audit('删除存储卷', sid, name)
+    docker_manager.volume_rm(sid, name)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/docker/volumes/prune', methods=['POST'])
+@login_required
+@_dk
+def api_dk_volume_prune(sid):
+    _audit('清理存储卷', sid, '')
+    return jsonify({'ok': True, 'msg': docker_manager.volume_prune(sid).strip()[-200:]})
+
+
+@app.route('/api/servers/<int:sid>/docker/registries')
+@login_required
+@_dk
+def api_dk_registries(sid):
+    return jsonify({'ok': True, 'registries': docker_manager.registries(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/registries/login', methods=['POST'])
+@login_required
+@_dk
+def api_dk_registry_login(sid):
+    d = request.get_json(silent=True) or {}
+    _audit('仓库登录', sid, d.get('url', ''))
+    docker_manager.registry_login(sid, d.get('url', ''), d.get('user', ''), d.get('password', ''))
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/docker/registries/logout', methods=['POST'])
+@login_required
+@_dk
+def api_dk_registry_logout(sid):
+    url = (request.get_json(silent=True) or {}).get('url', '')
+    _audit('仓库登出', sid, url)
+    docker_manager.registry_logout(sid, url)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/docker/settings')
+@login_required
+@_dk
+def api_dk_settings(sid):
+    return jsonify({'ok': True, **docker_manager.settings(sid)})
+
+
+@app.route('/api/servers/<int:sid>/docker/settings/daemon', methods=['POST'])
+@login_required
+@_dk
+def api_dk_daemon(sid):
+    content = (request.get_json(silent=True) or {}).get('content', '')
+    _audit('修改 daemon.json', sid, '')
+    docker_manager.daemon_write(sid, content)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/servers/<int:sid>/docker/settings/service', methods=['POST'])
+@login_required
+@_dk
+def api_dk_service(sid):
+    action = (request.get_json(silent=True) or {}).get('action', '')
+    _audit('Docker 服务操作', sid, action)
+    docker_manager.service_action(sid, action)
+    return jsonify({'ok': True})
 
 
 # ---------------- 批量执行 ----------------

@@ -243,6 +243,30 @@ tr:hover .ws-ops { opacity: 1; }
   100% { background-position: 0 50%; }
 }
 
+/* ---------------- Docker 管理子页 ---------------- */
+#dkSubNav { gap: 4px; flex-wrap: wrap; }
+#dkSubNav .nav-link {
+  padding: 3px 10px; font-size: 12.5px; cursor: pointer;
+  color: var(--bs-body-color); border: 1px solid transparent; border-radius: 6px;
+}
+#dkSubNav .nav-link.active { background: var(--bs-primary); color: #fff; }
+#dkSubWrap { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.dk-sub { display: flex; flex-direction: column; gap: 14px; }
+#dkSubWrap .ws-filelist { max-height: 62vh; }
+.dk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.dk-card {
+  border: 1px solid var(--bs-border-color); border-radius: 8px;
+  background: var(--bs-secondary-bg); padding: 12px 14px;
+}
+.dk-bar { height: 6px; border-radius: 3px; background: var(--bs-tertiary-bg); overflow: hidden; }
+.dk-bar > i { display: block; height: 100%; background: var(--bs-primary); }
+.dk-cp-item {
+  padding: 8px 10px; border: 1px solid var(--bs-border-color);
+  border-radius: 6px; cursor: pointer;
+}
+.dk-cp-item:hover { background: var(--bs-tertiary-bg); }
+.dk-cp-item.active { border-color: var(--bs-primary); background: rgba(81, 86, 190, .08); }
+
 /* ---------------- 移动端适配 ---------------- */
 @media (max-width: 767px) {
   body.ws-fullheight .page-content { padding-top: calc(70px + 6px); }
