@@ -46,10 +46,10 @@
                     <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
                         <div id="dkBatchBar" class="d-none d-flex align-items-center gap-1 flex-wrap">
                             <span class="font-size-12 text-muted me-1">已选 <b id="dkSelCount">0</b> 项</span>
-                            <button class="btn btn-sm btn-light waves-effect" onclick="dkBatch('start')">启动</button>
-                            <button class="btn btn-sm btn-light waves-effect" onclick="dkBatch('stop')">停止</button>
-                            <button class="btn btn-sm btn-light waves-effect" onclick="dkBatch('restart')">重启</button>
-                            <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkBatch('rm')">删除</button>
+                            <button class="btn btn-sm btn-soft-success waves-effect" title="批量启动选中容器" onclick="dkBatch('start')">启动</button>
+                            <button class="btn btn-sm btn-soft-danger waves-effect" title="批量停止选中容器" onclick="dkBatch('stop')">停止</button>
+                            <button class="btn btn-sm btn-soft-warning waves-effect" title="批量重启选中容器" onclick="dkBatch('restart')">重启</button>
+                            <button class="btn btn-sm btn-soft-danger waves-effect" title="批量强制删除选中容器" onclick="dkBatch('rm')">删除</button>
                         </div>
                         <button class="btn btn-sm btn-primary waves-effect waves-light" onclick="dkOpenRun()"><i class="mdi mdi-plus me-1"></i>创建容器</button>
                         <button class="btn btn-sm btn-light waves-effect" onclick="dkPrune()"><i class="mdi mdi-broom me-1"></i>清理容器</button>
@@ -178,9 +178,9 @@
                                 <h5 class="card-title mb-0 font-size-15">Docker 服务</h5>
                                 <span class="badge badge-soft-secondary" id="dkSvcState">-</span>
                                 <div class="ms-auto d-flex gap-1">
-                                    <button class="btn btn-sm btn-light waves-effect" onclick="dkService('start')">启动</button>
-                                    <button class="btn btn-sm btn-light waves-effect" onclick="dkService('restart')">重启</button>
-                                    <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkService('stop')">停止</button>
+                                    <button class="btn btn-sm btn-soft-success waves-effect" title="启动 Docker 服务" onclick="dkService('start')">启动</button>
+                                    <button class="btn btn-sm btn-soft-warning waves-effect" title="重启 Docker 服务，容器会短暂中断" onclick="dkService('restart')">重启</button>
+                                    <button class="btn btn-sm btn-soft-danger waves-effect" title="停止 Docker 服务，所有容器会中断" onclick="dkService('stop')">停止</button>
                                 </div>
                             </div>
                             <div class="mb-3">

@@ -204,17 +204,17 @@ async function loadServices(manual) {
   document.getElementById('svcCount').textContent = SERVICES.length + ' 个';
   renderServices();
 }
-/* 服务操作按钮：语义配色 + 图标，启动绿/停止红/重启黄/自启蓝/禁启灰 */
+/* 服务操作按钮：语义配色纯文字（不带图标），启动绿/停止红/重启黄/自启蓝/禁启灰 */
 const SVC_BTN_STYLE = {
-  start:   ['success',   'mdi-play-circle-outline', '启动', '立即启动该服务'],
-  stop:    ['danger',    'mdi-stop-circle-outline', '停止', '立即停止该服务'],
-  restart: ['warning',   'mdi-restart',             '重启', '重启该服务'],
-  enable:  ['primary',   'mdi-toggle-switch',       '自启', '设为开机自启'],
-  disable: ['secondary', 'mdi-toggle-switch-off',   '禁启', '取消开机自启']
+  start:   ['success',   '启动', '立即启动该服务'],
+  stop:    ['danger',    '停止', '立即停止该服务'],
+  restart: ['warning',   '重启', '重启该服务'],
+  enable:  ['primary',   '自启', '设为开机自启'],
+  disable: ['secondary', '禁启', '取消开机自启']
 };
 function svcBtn(name, action) {
-  const [cls, icon, label, tip] = SVC_BTN_STYLE[action];
-  return `<button class="btn btn-sm btn-soft-${cls} waves-effect" title="${tip}" onclick="svcAction('${esc(name)}', '${action}')"><i class="mdi ${icon} me-1"></i>${label}</button>`;
+  const [cls, label, tip] = SVC_BTN_STYLE[action];
+  return `<button class="btn btn-sm btn-soft-${cls} waves-effect" title="${tip}" onclick="svcAction('${esc(name)}', '${action}')">${label}</button>`;
 }
 /* 开机启动列徽章：enabled 绿/disabled 灰/masked 红，static 等不可切换单元原样展示 */
 function svcBootBadge(en) {
@@ -246,7 +246,7 @@ function renderServices() {
       ops = switching ? '<span class="text-muted font-size-12"><span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>状态切换中</span>'
         : on ? svcBtn(s.name, 'stop') + svcBtn(s.name, 'restart')
         : svcBtn(s.name, 'start');
-      ops += `<button class="btn btn-sm btn-soft-info waves-effect" title="编辑单元文件" onclick="openSvcEdit('${esc(s.name)}')"><i class="mdi mdi-pencil-outline me-1"></i>编辑</button>`;
+      ops += `<button class="btn btn-sm btn-soft-info waves-effect" title="编辑单元文件" onclick="openSvcEdit('${esc(s.name)}')">编辑</button>`;
       if (enOn) ops += svcBtn(s.name, 'disable');
       else if (en === 'disabled') ops += svcBtn(s.name, 'enable');
       else if (!en) ops += svcBtn(s.name, 'enable') + svcBtn(s.name, 'disable');

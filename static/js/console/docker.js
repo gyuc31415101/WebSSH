@@ -20,6 +20,10 @@ function dkLeave() { dkStopOv(); }
 function dkRefresh() { if (!dkReady) loadDocker(true); else dkSwitch(dkSub); }
 const dkGet = path => fetch(`/api/servers/${SID}/docker/${path}`)
   .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+/* 操作按钮：语义配色纯文字不带图标（与服务管理同风格），启动绿/停止红/重启黄/删除红/查看灰/入口青/创建蓝 */
+function dkBtn(color, label, onclick, tip, extra) {
+  return `<button class="btn btn-sm btn-soft-${color} waves-effect${extra ? ' ' + extra : ''}" title="${tip || label}" onclick="${onclick}">${label}</button>`;
+}
 
 async function loadDocker(manual) {
   if (manual) toast('正在检测 Docker...');
@@ -126,9 +130,9 @@ function renderDkOvGrid() {
       <div class="dk-bar mb-2"><i style="width:${perc}%"></i></div>
       <div class="d-flex justify-content-between font-size-11 text-muted mb-2"><span>创建 ${esc(c.CreatedSince || '')}</span><span>PIDs ${esc(s.pids || '-')}</span></div>
       <div class="d-flex gap-1">
-        ${run ? `<button class="btn btn-sm btn-light waves-effect py-0" onclick="dkTerm('${esc(c.ID)}', '${esc(c.Names)}')">终端</button>` : ''}
-        <button class="btn btn-sm btn-light waves-effect py-0" onclick="dkLogs('${esc(c.ID)}', '${esc(c.Names)}')">日志</button>
-        <button class="btn btn-sm btn-light waves-effect py-0" onclick="dkInspect('${esc(c.ID)}', '${esc(c.Names)}')">详情</button>
+        ${run ? dkBtn('info', '终端', `dkTerm('${esc(c.ID)}', '${esc(c.Names)}')`, '进入容器终端', 'py-0') : ''}
+        ${dkBtn('secondary', '日志', `dkLogs('${esc(c.ID)}', '${esc(c.Names)}')`, '查看容器日志', 'py-0')}
+        ${dkBtn('info', '详情', `dkInspect('${esc(c.ID)}', '${esc(c.Names)}')`, '查看容器详情', 'py-0')}
       </div></div>`;
   }).join('') || '<div class="text-muted text-center py-5">无匹配容器</div>';
 }
@@ -156,13 +160,13 @@ function renderDkContainers() {
       <td><span class="badge badge-soft-${run ? 'success' : 'secondary'}">${esc(c.Status)}</span></td>
       <td class="ws-mono font-size-11 text-muted ws-cmd" title="${esc(c.Ports || '')}">${esc(c.Ports || '-')}</td>
       <td><div class="d-flex gap-1 flex-wrap">
-        ${run ? '' : `<button class="btn btn-sm btn-light waves-effect" onclick="dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'start')">启动</button>`}
-        ${run ? `<button class="btn btn-sm btn-light waves-effect" onclick="dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'stop')">停止</button>
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'restart')">重启</button>
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkTerm('${esc(c.ID)}', '${esc(c.Names)}')">终端</button>` : ''}
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkInspect('${esc(c.ID)}', '${esc(c.Names)}')">详情</button>
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkLogs('${esc(c.ID)}', '${esc(c.Names)}')">日志</button>
-        <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'rm')">删除</button>
+        ${run ? '' : dkBtn('success', '启动', `dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'start')`, '启动容器')}
+        ${run ? dkBtn('danger', '停止', `dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'stop')`, '停止容器') +
+        dkBtn('warning', '重启', `dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'restart')`, '重启容器') +
+        dkBtn('info', '终端', `dkTerm('${esc(c.ID)}', '${esc(c.Names)}')`, '进入容器终端') : ''}
+        ${dkBtn('info', '详情', `dkInspect('${esc(c.ID)}', '${esc(c.Names)}')`, '查看容器详情')}
+        ${dkBtn('secondary', '日志', `dkLogs('${esc(c.ID)}', '${esc(c.Names)}')`, '查看容器日志')}
+        ${dkBtn('danger', '删除', `dkAction('${esc(c.ID)}', '${esc(c.Names)}', 'rm')`, '强制删除容器')}
       </div></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="text-center text-muted py-4">暂无容器</td></tr>';
   document.getElementById('dkSelAll').checked = dkOvContainers.length > 0 && dkSel.size === dkOvContainers.length;
@@ -198,10 +202,19 @@ async function dkPrune() {
   toast(r.ok ? (r.msg || '清理完成') : ('清理失败: ' + (r.msg || '')), r.ok);
   if (r.ok) loadDkContainers();
 }
+/* 容器终端：独立弹窗打开，不占用服务器 SSH 终端标签；同一容器重复点击只聚焦已有窗口 */
+const dkTermWins = {};
 function dkTerm(cid, name) {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  createTermSession(`${proto}://${location.host}/ws/docker/${SID}/${cid}`, '容器·' + name);
-  document.querySelector('[data-tab="term"]').click();
+  const key = SID + '_' + cid;
+  const old = dkTermWins[key];
+  if (old && !old.closed) { old.focus(); return; }
+  const url = `/server/${SID}/docker-term/${encodeURIComponent(cid)}?name=${encodeURIComponent(name)}`;
+  // 居中于当前浏览器窗口（多显示器下也跟随主窗口所在屏幕）
+  const w = 980, h = 640;
+  const left = Math.max(0, (window.screenLeft ?? window.screenX ?? 0) + ((window.outerWidth || screen.width) - w) / 2);
+  const top = Math.max(0, (window.screenTop ?? window.screenY ?? 0) + ((window.outerHeight || screen.height) - h) / 2);
+  dkTermWins[key] = window.open(url, '_blank',
+    `width=${w},height=${h},left=${Math.round(left)},top=${Math.round(top)},menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=no`);
 }
 async function dkOpenRun(image) {
   ['dkRunImage', 'dkRunName', 'dkRunPorts', 'dkRunVols', 'dkRunEnvs'].forEach(id => { document.getElementById(id).value = ''; });
@@ -330,9 +343,9 @@ function renderDkImages() {
       <td>${esc(i.Size)}</td>
       <td class="font-size-12 text-muted">${esc((i.UsedBy || []).join(', ') || '-')}</td>
       <td><div class="d-flex gap-1 flex-wrap">
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkOpenRun('${esc(ref)}')">创建容器</button>
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkImgSave('${esc(ref)}')">导出</button>
-        <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkImgRm(['${esc(i.ID)}'])">删除</button>
+        ${dkBtn('primary', '创建容器', `dkOpenRun('${esc(ref)}')`, '以此镜像创建容器')}
+        ${dkBtn('info', '导出', `dkImgSave('${esc(ref)}')`, '导出为 tar 并下载')}
+        ${dkBtn('danger', '删除', `dkImgRm(['${esc(i.ID)}'])`, '删除镜像')}
       </div></td></tr>`;
   }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">暂无镜像</td></tr>';
   document.getElementById('dkImgSelAll').checked = dkImages.length > 0 && dkImgSel.size === dkImages.length;
@@ -360,8 +373,8 @@ async function dkHubSearch() {
     <td>${x.official ? '<span class="badge badge-soft-primary">官方</span>' : ''}</td>
     <td class="font-size-12 text-muted">${esc(x.desc)}</td>
     <td><div class="d-flex gap-1">
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkPull('${esc(x.name)}')">拉取</button>
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkOpenRun('${esc(x.name)}')">创建容器</button>
+      ${dkBtn('primary', '拉取', `dkPull('${esc(x.name)}')`, '拉取该镜像到本地')}
+      ${dkBtn('primary', '创建容器', `dkOpenRun('${esc(x.name)}')`, '以此镜像创建容器')}
     </div></td></tr>`).join('')
     || '<tr><td colspan="5" class="text-center text-muted py-3">无搜索结果</td></tr>';
 }
@@ -438,8 +451,8 @@ async function dkSelectCp(name) {
       <td class="ws-mono font-size-12">${esc(c.Image)}</td>
       <td><span class="badge badge-soft-${run ? 'success' : 'secondary'}">${esc(c.Status)}</span></td>
       <td><div class="d-flex gap-1">
-        ${run ? `<button class="btn btn-sm btn-light waves-effect" onclick="dkTerm('${esc(c.ID)}', '${esc(c.Names)}')">终端</button>` : ''}
-        <button class="btn btn-sm btn-light waves-effect" onclick="dkLogs('${esc(c.ID)}', '${esc(c.Names)}')">日志</button>
+        ${run ? dkBtn('info', '终端', `dkTerm('${esc(c.ID)}', '${esc(c.Names)}')`, '进入容器终端') : ''}
+        ${dkBtn('secondary', '日志', `dkLogs('${esc(c.ID)}', '${esc(c.Names)}')`, '查看容器日志')}
       </div></td></tr>`;
   }).join('') || '<tr><td colspan="4" class="text-center text-muted py-3">无容器</td></tr>';
   box.innerHTML = `
@@ -449,13 +462,13 @@ async function dkSelectCp(name) {
       <span class="ws-mono font-size-11 text-muted text-truncate ms-auto" title="${esc(p.config || '')}">${esc(p.config || '')}</span>
     </div>
     <div class="d-flex gap-1 flex-wrap mb-3">
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkCpAction('restart')">重启</button>
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkCpAction('update')">更新镜像</button>
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkCpAction('rebuild')">重建</button>
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkOpenCpFile()">编辑配置</button>
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkCpLogs('${esc(name)}')">日志</button>
-      <button class="btn btn-sm btn-light waves-effect" onclick="dkCpAction('stop')">停止</button>
-      <button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkCpAction('delete')">删除</button>
+      ${dkBtn('warning', '重启', `dkCpAction('restart')`, '重启编排项目')}
+      ${dkBtn('primary', '更新镜像', `dkCpAction('update')`, '更新镜像并拉起')}
+      ${dkBtn('warning', '重建', `dkCpAction('rebuild')`, '强制重建容器')}
+      ${dkBtn('info', '编辑配置', `dkOpenCpFile()`, '编辑 compose 配置文件')}
+      ${dkBtn('secondary', '日志', `dkCpLogs('${esc(name)}')`, '查看编排日志')}
+      ${dkBtn('danger', '停止', `dkCpAction('stop')`, '停止编排项目(down)')}
+      ${dkBtn('danger', '删除', `dkCpAction('delete')`, '删除编排项目(down)')}
     </div>
     <div class="table-responsive">
       <table class="table table-sm table-hover align-middle mb-0">
@@ -521,7 +534,7 @@ async function loadDkNetworks() {
       <td class="ws-mono font-size-12">${esc(n.gateway || '-')}</td>
       <td class="font-size-11 text-muted ws-cmd" title="${esc(n.labels || '')}">${esc(n.labels || '-')}</td>
       <td class="font-size-12 text-muted">${esc(n.created || n.CreatedSince || '')}</td>
-      <td>${builtin ? '' : `<button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkNetRm('${esc(n.Name)}')">删除</button>`}</td></tr>`;
+      <td>${builtin ? '' : dkBtn('danger', '删除', `dkNetRm('${esc(n.Name)}')`, '删除网络')}</td></tr>`;
   }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">暂无网络</td></tr>';
 }
 function dkOpenNet() {
@@ -567,7 +580,7 @@ async function loadDkVolumes() {
     <td class="font-size-12">${esc((v.UsedBy || []).join(', ') || '-')}</td>
     <td>${esc(v.Driver)}</td>
     <td class="font-size-12 text-muted">${esc(v.created || '')}</td>
-    <td><button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkVolRm('${esc(v.Name)}')">删除</button></td></tr>`).join('')
+    <td>${dkBtn('danger', '删除', `dkVolRm('${esc(v.Name)}')`, '删除存储卷，卷内数据将丢失')}</td></tr>`).join('')
     || '<tr><td colspan="6" class="text-center text-muted py-4">暂无存储卷</td></tr>';
 }
 function dkOpenVol() {
@@ -608,8 +621,8 @@ async function loadDkRegistries() {
       ${x.default ? '<span class="badge badge-soft-primary ms-1">默认</span>' : ''}
       ${x.logged_in ? '<span class="badge badge-soft-success ms-1">已登录</span>' : ''}</td>
     <td>${x.logged_in
-      ? `<button class="btn btn-sm btn-soft-danger waves-effect" onclick="dkRegLogout('${esc(x.url)}')">登出</button>`
-      : `<button class="btn btn-sm btn-light waves-effect" onclick="dkOpenReg('${esc(x.url)}')">登录</button>`}</td></tr>`).join('')
+      ? dkBtn('danger', '登出', `dkRegLogout('${esc(x.url)}')`, '登出该仓库')
+      : dkBtn('primary', '登录', `dkOpenReg('${esc(x.url)}')`, '登录该仓库')}</td></tr>`).join('')
     || '<tr><td colspan="2" class="text-center text-muted py-4">暂无仓库</td></tr>';
 }
 function dkOpenReg(url) {

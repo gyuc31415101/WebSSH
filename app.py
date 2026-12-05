@@ -106,6 +106,17 @@ def server_page(sid):
     return render_template('terminal.html', server=server, username=session['username'])
 
 
+@app.route('/server/<int:sid>/docker-term/<cid>')
+@login_required
+def docker_term_page(sid, cid):
+    """容器终端独立弹窗页（不与服务器 SSH 终端混排）"""
+    server = database.get_server(sid)
+    if server is None:
+        return redirect(url_for('index'))
+    name = request.args.get('name') or cid
+    return render_template('docker_term.html', server=server, cid=cid, name=name)
+
+
 @app.route('/audit')
 @login_required
 def audit_page():

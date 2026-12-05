@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ name }} - 容器终端</title>
+    <link rel="shortcut icon" href="{{ url_for('static', filename='picture/logo-sm.svg') }}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css">
+    <style>
+        html, body { height: 100%; margin: 0; background: #212529; overflow: hidden; }
+        body { display: flex; flex-direction: column;
+               font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+        .dt-bar { flex-shrink: 0; display: flex; align-items: center; gap: 10px;
+                  padding: 8px 14px; background: #2a2f34; border-bottom: 1px solid #3a4046;
+                  color: #E9E9EF; font-size: 13px; }
+        .dt-bar .dt-name { font-weight: 600; }
+        .dt-bar .dt-addr { color: #8a9199; font-family: Consolas, monospace; font-size: 12px; }
+        .dt-bar .dt-state { margin-left: auto; padding: 2px 10px; border-radius: 10px; font-size: 12px; }
+        .dt-state.on  { background: rgba(52,195,143,.18); color: #34C38F; }
+        .dt-state.off { background: rgba(253,98,94,.18); color: #FD625E; }
+        .dt-bar button { border: 1px solid #4a5158; background: transparent; color: #c6ccd2;
+                         border-radius: 4px; padding: 2px 12px; font-size: 12px; cursor: pointer; }
+        .dt-bar button:hover { background: #3a4046; }
+        #dt-wrap { flex: 1; min-height: 0; padding: 6px 0 6px 10px; }
+    </style>
+</head>
+<body>
+<div class="dt-bar">
+    <span class="dt-name">容器终端 · {{ name }}</span>
+    <span class="dt-addr">{{ server.username }}@{{ server.host }}:{{ server.port }}</span>
+    <span class="dt-state off" id="dtState">未连接</span>
+    <button type="button" onclick="dtReconnect()">重连</button>
+    <button type="button" onclick="window.close()">关闭</button>
+</div>
+<div id="dt-wrap"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+<script>
+'use strict';
+const DT_SID = {{ server.id | tojson }};
+const DT_CID = {{ cid | tojson }};
+/* 与 console/term.js 保持一致的主题与个性化设置（同域共享 localStorage） */
+const DT_THEMES = {
+  dark: { background: '#212529', foreground: '#E9E9EF', cursor: '#5156BE', selectionBackground: '#454aa9',
+          black: '#343a40', red: '#FD625E', green: '#34C38F', yellow: '#F1B44C',
+          blue: '#5156BE', magenta: '#777ACA', cyan: '#34c3cf', white: '#E9E9EF' },
+  light: { background: '#FDFDFE', foreground: '#33383E', cursor: '#5156BE', selectionBackground: '#c9cdf3',
+           black: '#343a40', red: '#d3455b', green: '#1f9d6b', yellow: '#c88a1e',
+           blue: '#3d47c2', magenta: '#8f47b3', cyan: '#1791a8', white: '#e9e9ef' },
+  solarized: { background: '#002B36', foreground: '#839496', cursor: '#93A1A1', selectionBackground: '#073642',
+               black: '#073642', red: '#DC322F', green: '#859900', yellow: '#B58900',
+               blue: '#268BD2', magenta: '#D33682', cyan: '#2AA198', white: '#EEE8D5' },
+  monokai: { background: '#272822', foreground: '#F8F8F2', cursor: '#F8F8F0', selectionBackground: '#49483E',
+             black: '#272822', red: '#F92672', green: '#A6E22E', yellow: '#F4BF75',
+             blue: '#66D9EF', magenta: '#AE81FF', cyan: '#A1EFE4', white: '#F8F8F2' },
+};
+let dtPrefs = {};
+try { dtPrefs = JSON.parse(localStorage.getItem('ws_term_prefs')) || {}; } catch (e) {}
+const dtTheme = DT_THEMES[dtPrefs.theme] || DT_THEMES.dark;
+document.body.style.background = dtTheme.background;
+document.getElementById('dt-wrap').style.background = dtTheme.background;
+
+const term = new Terminal({
+  cursorBlink: true,
+  fontSize: Math.min(24, Math.max(12, +dtPrefs.fontSize || 14)),
+  fontFamily: dtPrefs.fontFamily || 'Consolas, "Courier New", monospace',
+  cursorStyle: dtPrefs.cursorStyle || 'block',
+  theme: dtTheme,
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById('dt-wrap'));
+
+const RETRY_BACKOFF = [1000, 2000, 5000, 10000, 10000];
+let ws = null, retry = 0, retryTimer = null, closedByUser = false;
+function dtSetState(on, text) {
+  const el = document.getElementById('dtState');
+  el.className = 'dt-state ' + (on ? 'on' : 'off');
+  el.textContent = text || (on ? '已连接' : '未连接');
+}
+function dtSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function dtFit() {
+  fit.fit();
+  dtSend({type: 'resize', cols: term.cols, rows: term.rows});
+}
+function dtConnect() {
+  clearTimeout(retryTimer);
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const sock = new WebSocket(`${proto}://${location.host}/ws/docker/${DT_SID}/${encodeURIComponent(DT_CID)}`);
+  ws = sock;
+  sock.onopen = () => {
+    if (ws !== sock) return;
+    retry = 0; dtSetState(true);
+    dtSend({type: 'resize', cols: term.cols, rows: term.rows});
+    term.focus();
+  };
+  sock.onmessage = e => term.write(typeof e.data === 'string' ? e.data : '');
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    dtSetState(false);
+    if (closedByUser) return;
+    if (retry >= RETRY_BACKOFF.length) { dtSetState(false, '重连失败，请点击「重连」'); return; }
+    const delay = RETRY_BACKOFF[retry];
+    retry++;
+    dtSetState(false, `断开，重连 ${retry}/${RETRY_BACKOFF.length}...`);
+    retryTimer = setTimeout(() => { if (!closedByUser) dtConnect(); }, delay);
+  };
+  sock.onerror = () => { try { sock.close(); } catch (e) {} };
+}
+function dtReconnect() {
+  retry = 0; closedByUser = false;
+  if (ws) { const old = ws; ws = null; try { old.close(); } catch (e) {} }
+  dtConnect();
+}
+term.onData(d => dtSend({type: 'input', data: d}));
+if (window.ResizeObserver) new ResizeObserver(dtFit).observe(document.getElementById('dt-wrap'));
+window.addEventListener('resize', dtFit);
+window.addEventListener('beforeunload', () => { closedByUser = true; if (ws) { try { ws.close(); } catch (e) {} } });
+dtFit();
+dtConnect();
+setTimeout(() => term.focus(), 200);
+</script>
+</body>
+</html>
