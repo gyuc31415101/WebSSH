@@ -690,9 +690,34 @@ def human_size(n):
 app.jinja_env.filters['human_size'] = human_size
 
 
+def parse_bind(text):
+    """解析 --bind 参数，支持 host:port / :port / port 三种格式"""
+    text = text.strip()
+    if text.isdigit():  # 仅端口
+        return '0.0.0.0', int(text)
+    host, _, port = text.rpartition(':')
+    if not port.isdigit():
+        raise ValueError(f'无效的绑定地址: {text}（示例: 0.0.0.0:8088）')
+    return host or '0.0.0.0', int(port)
+
+
 if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description='WebSSH 管理平台')
+    parser.add_argument('--bind', default='0.0.0.0:8022', metavar='HOST:PORT',
+                        help='监听地址与端口，如 0.0.0.0:8088、:8088 或 8088（默认 0.0.0.0:8022）')
+    args = parser.parse_args()
+    try:
+        host, port = parse_bind(args.bind)
+    except ValueError as e:
+        parser.error(str(e))
+    if not 1 <= port <= 65535:
+        parser.error(f'端口超出范围: {port}')
+
+    display_host = '127.0.0.1' if host in ('0.0.0.0', '') else host
     print('=' * 50)
-    print('  WebSSH 管理平台已启动: http://127.0.0.1:8022')
+    print(f'  WebSSH 管理平台已启动: http://{display_host}:{port}')
     print('  默认管理员: admin / admin123')
     print('=' * 50)
-    app.run(host='0.0.0.0', port=8022, debug=False, threaded=True)
+    app.run(host=host, port=port, debug=False, threaded=True)
