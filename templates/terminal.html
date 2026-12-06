@@ -37,6 +37,12 @@
         <span>操作审计</span>
     </a>
 </li>
+<li>
+    <a href="{{ url_for('backup_page') }}">
+        <i class="mdi mdi-database-sync"></i>
+        <span>备份恢复</span>
+    </a>
+</li>
 
 <li class="menu-title">当前服务器</li>
 
@@ -158,12 +164,12 @@ window.WS_SID = {{ server.id }};
 window.WS_ADDR = '{{ server.username }}@{{ server.host }}:{{ server.port }}';
 </script>
 <!-- 控制台逻辑按模块拆分于 static/js/console/，core 提供共享工具须最先加载 -->
-<script src="{{ url_for('static', filename='js/console/core.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/term.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/files.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/docker.js') }}?v=20261206m"></script>
-<script src="{{ url_for('static', filename='js/console/site.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/core.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/term.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/files.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/docker.js') }}?v=20261206s"></script>
+<script src="{{ url_for('static', filename='js/console/site.js') }}?v=20261206s"></script>
 {% endblock %}

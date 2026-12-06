@@ -236,9 +236,14 @@ def env_versions(sid, env):
     out, _, _ = _run(sid, f'ls -d {prefix}* 2>/dev/null', 15)
     installed = {l.strip()[len(prefix):] for l in out.splitlines() if l.strip().startswith(prefix)}
     installed = sorted(installed, key=lambda v: tuple(int(n) for n in re.findall(r'\d+', v)), reverse=True)
+    # 卸载入口判定：仅支持卸载的环境且已安装时探测安装形态
+    form = ''
+    if env in UNINSTALL_ENVS and st['envs'][env]['installed']:
+        form, _ = _env_install_form(sid, env)
     return {'stable': cat['stable'], 'dev': cat['dev'], 'installed': installed,
             'current': _current_version(env, st['envs'][env]['version']),
-            'eol': cat.get('eol', []), 'label': ENVS[env]['label']}
+            'eol': cat.get('eol', []), 'label': ENVS[env]['label'],
+            'install_form': form, 'uninstallable': form not in ('', 'custom')}
 
 
 # 指定版本安装的构建依赖（yum 复用 dnf 包名；nginx 依赖走 _ensure_nginx_deps 逐组保障）
@@ -1286,6 +1291,109 @@ def nginx_uninstall(sid, purge=False):
         _ok(sid, 'rm -rf /etc/nginx /var/log/nginx /run/nginx.pid', 60)
     database.delete_nginx_setting(sid)
     return {'form': form, 'purge': bool(purge)}
+
+
+# ---------------- 环境卸载（php/java/node/go/dotnet） ----------------
+# Python 为 WebSSH 自身运行环境禁止卸载；nginx 走专用 nginx_uninstall
+UNINSTALL_ENVS = ('php', 'java', 'node', 'go', 'dotnet')
+
+# 各环境发行版包名（与安装命令一致，rpm 含 dnf/yum/zypper 候选），用于形态判定与卸载
+_UNINSTALL_PKGS = {
+    'php': {'apt': ['php-fpm', 'php-cli'], 'rpm': ['php-fpm', 'php-cli'], 'apk': ['php83', 'php83-fpm']},
+    'java': {'apt': ['default-jdk'], 'rpm': ['java-17-openjdk-devel'], 'apk': ['openjdk17']},
+    'node': {'apt': ['nodejs', 'npm'], 'rpm': ['nodejs', 'npm'], 'apk': ['nodejs', 'npm']},
+    'go': {'apt': ['golang-go'], 'rpm': ['golang', 'go'], 'apk': ['go']},
+    'dotnet': {'apt': ['dotnet-sdk-8.0'], 'rpm': ['dotnet-sdk-8.0'], 'apk': []},
+}
+
+# WebSSH 指定版本安装创建的符号链接（反解安装前缀 / 卸载时清理）
+_ENV_LINKS = {
+    'php': ('/usr/local/bin/php', '/usr/local/bin/phpize', '/usr/local/bin/php-config', '/usr/local/sbin/php-fpm'),
+    'java': ('/usr/local/java', '/usr/local/bin/java', '/usr/local/bin/javac', '/usr/local/bin/jar',
+             '/usr/local/bin/javadoc', '/usr/local/bin/keytool'),
+    'node': ('/usr/local/node', '/usr/local/bin/node', '/usr/local/bin/npm', '/usr/local/bin/npx', '/usr/local/bin/corepack'),
+    'go': ('/usr/local/go', '/usr/local/bin/go', '/usr/local/bin/gofmt'),
+    'dotnet': ('/usr/local/dotnet', '/usr/local/bin/dotnet'),
+}
+
+
+def _env_src_prefix(sid, env):
+    """WebSSH 安装目录：从符号链接反解 /usr/local/<env>-<版本> 前缀"""
+    out, _, _ = _run(sid, 'readlink -f ' + ' '.join(_ENV_LINKS[env]) + ' 2>/dev/null', 10)
+    for line in out.splitlines():
+        p = line.strip()
+        if p.startswith(ENV_PREFIX[env]):
+            ver = p[len(ENV_PREFIX[env]):].split('/')[0]
+            if ver:
+                return ENV_PREFIX[env] + ver
+    return ''
+
+
+def _env_install_form(sid, env):
+    """卸载支持的形态：apt/rpm/apk 发行版包（返回已装包名）、src=WebSSH 安装（返回前缀）；
+    custom=自定义安装（不支持自动卸载）"""
+    pkgs = _UNINSTALL_PKGS[env]
+    parts = []
+    for form, tool, query in (('apt', 'dpkg', 'dpkg -s'), ('rpm', 'rpm', 'rpm -q'), ('apk', 'apk', 'apk info -e')):
+        names = pkgs.get(form) or []
+        if not names:
+            continue
+        checks = ' '.join(f'if {query} {_q(p)} >/dev/null 2>&1; then got="$got {p}"; fi;' for p in names)
+        parts.append(f'if command -v {tool} >/dev/null 2>&1; then got=""; {checks} '
+                     f'if [ -n "$got" ]; then echo "{form}|$got"; exit 0; fi; fi')
+    out, _, _ = _run(sid, '; '.join(parts), 30)
+    line = out.strip().splitlines()[0] if out.strip() else ''
+    if '|' in line:
+        form, got = line.split('|', 1)
+        allowed = {n for ns in pkgs.values() for n in ns}
+        names = [n for n in got.split() if n in allowed]
+        if names:
+            return form, ' '.join(names)
+    prefix = _env_src_prefix(sid, env)
+    return ('src', prefix) if prefix else ('custom', '')
+
+
+def env_uninstall(sid, env):
+    """卸载环境：仅限发行版包 / WebSSH 安装两种形态，先停服再移除；
+    Python 为 WebSSH 自身运行环境禁止卸载，自定义安装不支持自动卸载"""
+    if env == 'python':
+        raise IOError('Python 为 WebSSH 自身运行环境，不支持卸载')
+    if env == 'nginx':
+        raise ValueError('请使用 Nginx 管理中的卸载功能')
+    if env not in UNINSTALL_ENVS:
+        raise ValueError('该环境不支持卸载')
+    label = ENVS[env]['label']
+    _, _, rc = _run(sid, ENVS[env]['detect'], 15)
+    if rc != 0:
+        raise ValueError(f'{label} 未安装，无需卸载')
+    form, payload = _env_install_form(sid, env)
+    if form == 'custom':
+        raise IOError(f'仅支持卸载发行版包 / WebSSH 安装的 {label}，当前为自定义安装，请手动卸载')
+    if env == 'php':  # 停 WebSSH 托管与发行版 php-fpm 服务，避免卸载后残留进程
+        _run(sid, 'systemctl disable --now php-fpm >/dev/null 2>&1 || true; '
+                  "for u in $(systemctl list-unit-files 2>/dev/null | grep -oE 'php[0-9.]*-fpm\\.service'); do "
+                  'systemctl disable --now "$u" >/dev/null 2>&1 || true; done', 90)
+    if form == 'apt':
+        cmd = f'DEBIAN_FRONTEND=noninteractive apt-get purge -y {payload}'
+        if env == 'java':  # default-jdk 为元包，需 autoremove 清理其拉入的 openjdk 依赖
+            cmd += ' && DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y'
+        _run(sid, cmd + ' || true', 300)
+    elif form == 'rpm':
+        pkg = ssh_manager._pkg_manager(sid)
+        _ok(sid, f'zypper -n remove {payload}' if pkg == 'zypper' else f'{pkg} remove -y {payload}', 300)
+    elif form == 'apk':
+        _ok(sid, f'apk del {payload}', 120)
+    else:  # src：仅清理指向安装目录的符号链接，再移除安装目录
+        links = ' '.join(_q(l) for l in _ENV_LINKS[env])
+        cmds = [f'for l in {links}; do t=$(readlink -f "$l" 2>/dev/null); '
+                f'case "$t" in {_q(payload)}*) rm -f "$l";; esac; done']
+        if env == 'php':  # WebSSH 托管单元 ExecStart 与版本绑定，属本前缀才移除
+            cmds.append(f'grep -q {_q(payload)} /etc/systemd/system/php-fpm.service 2>/dev/null '
+                        '&& rm -f /etc/systemd/system/php-fpm.service; systemctl daemon-reload')
+        cmds.append(f'rm -rf {_q(payload)}')
+        _ok(sid, '; '.join(cmds), 120)
+    st = env_status(sid)
+    return {'form': form, 'envs': st['envs'], 'nginx_running': st['nginx_running']}
 
 
 def _nginx_conf_write(sid, content):

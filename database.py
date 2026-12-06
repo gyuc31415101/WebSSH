@@ -1,5 +1,6 @@
 """SQLite 数据层：账户、服务器、审计、快捷命令、监控历史与告警"""
 import os
+import re
 import sqlite3
 import time
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -143,6 +144,8 @@ def init_db():
         'private_key': "TEXT DEFAULT ''",
         'key_passphrase': "TEXT DEFAULT ''",
         'group_name': "TEXT DEFAULT ''",
+        'hostname': "TEXT DEFAULT ''",
+        'os_name': "TEXT DEFAULT ''",
     })
     _add_columns(cur, 'users', {'totp_secret': "TEXT DEFAULT ''"})
     # 存量明文密码一次性迁移为密文
@@ -260,6 +263,28 @@ def update_server(server_id, name, host, port, username, password, remark='',
     conn.close()
 
 
+def set_server_meta(server_id, hostname='', os_name=''):
+    """采样后回写主机名与系统名，仅在值变化时更新"""
+    if not hostname and not os_name:
+        return
+    conn = get_db()
+    row = conn.execute('SELECT hostname, os_name FROM servers WHERE id = ?',
+                       (server_id,)).fetchone()
+    if row is not None:
+        sets, vals = [], []
+        if hostname and hostname != row['hostname']:
+            sets.append('hostname=?')
+            vals.append(hostname)
+        if os_name and os_name != row['os_name']:
+            sets.append('os_name=?')
+            vals.append(os_name)
+        if sets:
+            conn.execute(f'UPDATE servers SET {", ".join(sets)} WHERE id=?',
+                         vals + [server_id])
+            conn.commit()
+    conn.close()
+
+
 def delete_server(server_id):
     conn = get_db()
     conn.execute('DELETE FROM servers WHERE id = ?', (server_id,))
@@ -301,6 +326,16 @@ def list_audit(username=None, action=None, page=1, per_page=50):
     conn.close()
     return {'rows': [dict(r) for r in rows], 'total': total,
             'users': users, 'actions': actions}
+
+
+def clear_audit():
+    """清空全部审计日志，返回删除条数"""
+    conn = get_db()
+    n = conn.execute('SELECT COUNT(*) FROM audit_logs').fetchone()[0]
+    conn.execute('DELETE FROM audit_logs')
+    conn.commit()
+    conn.close()
+    return n
 
 
 # ---------------- 快捷命令 ----------------
@@ -612,3 +647,81 @@ def delete_nginx_setting(server_id):
     conn.execute('DELETE FROM nginx_settings WHERE server_id = ?', (server_id,))
     conn.commit()
     conn.close()
+
+
+# ---------------- 数据库备份 / 恢复 ----------------
+
+BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
+_BACKUP_NAME_RE = re.compile(r'^webssh_\d{8}_\d{6}(_pre-restore)?\.db$')
+
+
+def backup_path(name):
+    """校验备份文件名并返回绝对路径；非法名或不存在返回 None（防目录穿越）"""
+    if not _BACKUP_NAME_RE.match(name or ''):
+        return None
+    path = os.path.join(BACKUP_DIR, name)
+    return path if os.path.isfile(path) else None
+
+
+def create_backup(suffix=''):
+    """SQLite backup API 在线热备，按日期时间命名：webssh_YYYYMMDD_HHMMSS.db"""
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    name = time.strftime('webssh_%Y%m%d_%H%M%S') + suffix + '.db'
+    src = get_db()
+    dst = sqlite3.connect(os.path.join(BACKUP_DIR, name))
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return name
+
+
+def list_backups():
+    """备份文件列表，按文件名（即时间）倒序"""
+    if not os.path.isdir(BACKUP_DIR):
+        return []
+    rows = []
+    for fn in os.listdir(BACKUP_DIR):
+        if not _BACKUP_NAME_RE.match(fn):
+            continue
+        st = os.stat(os.path.join(BACKUP_DIR, fn))
+        rows.append({'name': fn, 'size': st.st_size,
+                     'created_at': time.strftime('%Y-%m-%d %H:%M:%S',
+                                                 time.localtime(st.st_mtime))})
+    rows.sort(key=lambda r: r['name'], reverse=True)
+    return rows
+
+
+def restore_backup(name):
+    """校验备份完整性后覆盖当前库；恢复前自动留存一份恢复前备份。
+    返回 (ok, msg)：成功时 msg 为恢复前备份文件名"""
+    path = backup_path(name)
+    if path is None:
+        return False, '备份文件不存在或文件名非法'
+    src = sqlite3.connect(path)
+    try:
+        if src.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            return False, '备份文件已损坏，无法恢复'
+        if src.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='users'").fetchone() is None:
+            return False, '不是有效的 WebSSH 数据库备份'
+    finally:
+        src.close()
+    pre = create_backup('_pre-restore')
+    src = sqlite3.connect(path)
+    dst = get_db()
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return True, pre
+
+
+def delete_backup(name):
+    path = backup_path(name)
+    if path is None:
+        return False
+    os.remove(path)
+    return True

@@ -18,11 +18,16 @@
         <link href="{{ url_for('static', filename='css/icons.min.css') }}" rel="stylesheet" type="text/css">
         <!-- App Css-->
         <link href="{{ url_for('static', filename='css/app.min.css') }}" id="app-style" rel="stylesheet" type="text/css">
-        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261205h" rel="stylesheet" type="text/css">
+        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261206t" rel="stylesheet" type="text/css">
 
     </head>
 
     <body>
+
+        <script>
+        /* 跟随管理台保存的明暗主题（渲染前应用，避免闪烁） */
+        document.body.setAttribute('data-bs-theme', localStorage.getItem('ws-theme') === 'dark' ? 'dark' : 'light');
+        </script>
 
         <div class="auth-page">
             <div class="container-fluid p-0">

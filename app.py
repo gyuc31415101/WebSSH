@@ -11,7 +11,7 @@ from datetime import timedelta
 
 import pyotp
 from flask import (Flask, render_template, request, redirect, url_for, session,
-                   jsonify, Response, stream_with_context)
+                   jsonify, Response, stream_with_context, send_file)
 from flask_sock import Sock
 
 import database
@@ -128,6 +128,32 @@ def audit_page():
     data = database.list_audit(cur_user or None, cur_action or None, page)
     return render_template('audit.html', username=session['username'], page=page,
                            cur_user=cur_user, cur_action=cur_action, **data)
+
+
+@app.route('/api/audit/clear', methods=['POST'])
+@login_required
+def api_audit_clear():
+    n = database.clear_audit()
+    # 清空动作本身留痕，便于追溯
+    _audit('清空审计日志', detail=f'清空 {n} 条记录')
+    return jsonify({'ok': True, 'msg': f'已清空 {n} 条审计日志'})
+
+
+@app.route('/backup')
+@login_required
+def backup_page():
+    backups = database.list_backups()
+    for b in backups:
+        b['size_text'] = _fmt_size(b['size'])
+    return render_template('backup.html', username=session['username'],
+                           backups=backups,
+                           db_size_text=_fmt_size(os.path.getsize(database.DB_PATH)))
+
+
+def _fmt_size(n):
+    if n >= 1024 * 1024:
+        return f'{n / 1024 / 1024:.1f} MB'
+    return f'{max(1, round(n / 1024))} KB'
 
 
 # ---------------- 登录 / 账户 ----------------
@@ -263,6 +289,57 @@ def api_2fa_disable():
     return jsonify({'ok': True, 'msg': '两步验证已关闭'})
 
 
+# ---------------- 数据库备份 / 恢复 ----------------
+
+@app.route('/api/backup/create', methods=['POST'])
+@login_required
+def api_backup_create():
+    try:
+        name = database.create_backup()
+    except Exception as e:
+        _err_logger.exception('数据库备份失败')
+        return jsonify({'ok': False, 'msg': f'备份失败：{e}'})
+    _audit('数据库备份', name)
+    return jsonify({'ok': True, 'msg': f'备份完成：{name}', 'name': name})
+
+
+@app.route('/api/backup/restore', methods=['POST'])
+@login_required
+def api_backup_restore():
+    d = request.get_json(silent=True) or {}
+    name = d.get('name', '')
+    try:
+        ok, info = database.restore_backup(name)
+    except Exception as e:
+        _err_logger.exception('数据库恢复失败')
+        ok, info = False, f'恢复失败：{e}'
+    if ok:
+        _audit('数据库恢复', name, f'恢复前自动备份：{info}')
+        return jsonify({'ok': True, 'msg': '恢复完成，建议重新登录', 'pre': info})
+    return jsonify({'ok': False, 'msg': info})
+
+
+@app.route('/api/backup/delete', methods=['POST'])
+@login_required
+def api_backup_delete():
+    d = request.get_json(silent=True) or {}
+    name = d.get('name', '')
+    ok = database.delete_backup(name)
+    if ok:
+        _audit('删除备份', name)
+    return jsonify({'ok': ok, 'msg': '已删除' if ok else '备份文件不存在'})
+
+
+@app.route('/api/backup/download/<name>')
+@login_required
+def api_backup_download(name):
+    path = database.backup_path(name)
+    if path is None:
+        return redirect(url_for('backup_page'))
+    _audit('下载备份', name)
+    return send_file(path, as_attachment=True, download_name=name)
+
+
 # ---------------- 服务器 CRUD ----------------
 
 @app.route('/api/servers', methods=['POST'])
@@ -385,6 +462,8 @@ def api_test_server(sid):
     ok, msg = pool.test(sid)
     if ok:
         _mark_seen(sid)
+        # 后台补采一次，尽快回写主机名与系统信息
+        threading.Thread(target=_collect_stats, args=(sid,), daemon=True).start()
     return jsonify({'ok': ok, 'msg': msg if ok else _friendly_ssh_err(msg)})
 
 
@@ -1257,10 +1336,18 @@ def api_service_unit_save(sid):
 def api_docker(sid):
     try:
         if not ssh_manager.docker_available(sid):
-            return jsonify({'ok': True, 'installed': False})
-        return jsonify({'ok': True, 'installed': True,
+            return jsonify({'ok': True, 'installed': False, 'running': False})
+        # 卸载入口：仅发行版包 / WebSSH 安装形态可卸载，自定义安装前端隐藏按钮并提示
+        form, _ = ssh_manager.docker_install_form(sid)
+        meta = {'install_form': form, 'uninstallable': form != 'custom'}
+        # 已安装但守护进程未运行时 docker ps 会报错：单独探测，保证前端仍可点“启动”
+        probe, _ = ssh_manager.exec_command(sid, 'docker info >/dev/null 2>&1 && echo 1 || echo 0')
+        if probe.strip() != '1':
+            return jsonify({'ok': True, 'installed': True, 'running': False,
+                            'containers': [], 'images': [], **meta})
+        return jsonify({'ok': True, 'installed': True, 'running': True,
                         'containers': ssh_manager.docker_list(sid),
-                        'images': ssh_manager.docker_images(sid)})
+                        'images': ssh_manager.docker_images(sid), **meta})
     except Exception as e:
         pool.drop(sid)
         return jsonify({'ok': False, 'msg': str(e)})
@@ -1272,6 +1359,19 @@ def api_docker_install(sid):
     _audit('安装 Docker', sid, '自动安装并启用')
     try:
         return jsonify({'ok': True, **ssh_manager.install_docker(sid)})
+    except Exception as e:
+        pool.drop(sid)
+        return jsonify({'ok': False, 'msg': str(e)})
+
+
+@app.route('/api/servers/<int:sid>/docker/uninstall', methods=['POST'])
+@login_required
+def api_docker_uninstall(sid):
+    d = request.get_json(silent=True) or {}
+    purge = bool(d.get('purge'))
+    _audit('卸载 Docker', sid, '连数据与配置删除' if purge else '保留数据')
+    try:
+        return jsonify({'ok': True, 'msg': 'Docker 已卸载', **ssh_manager.uninstall_docker(sid, purge)})
     except Exception as e:
         pool.drop(sid)
         return jsonify({'ok': False, 'msg': str(e)})
@@ -1643,6 +1743,16 @@ def api_sites_env_install(sid):
                     'nginx_running': r['nginx_running']})
 
 
+@app.route('/api/servers/<int:sid>/sites/env/uninstall', methods=['POST'])
+@login_required
+@_st
+def api_sites_env_uninstall(sid):
+    env = (request.get_json(silent=True) or {}).get('env', '')
+    _audit('卸载站点环境', sid, env)
+    r = site_manager.env_uninstall(sid, env)
+    return jsonify({'ok': True, 'msg': f"{site_manager.ENVS[env]['label']} 已卸载", **r})
+
+
 @app.route('/api/servers/<int:sid>/sites/nginx')
 @login_required
 @_st
@@ -1902,6 +2012,8 @@ def api_stats_summary():
                       'cpu': row['cpu'] if row else None,
                       'mem': row['mem'] if row else None,
                       'disk': row['disk'] if row else None,
+                      'hostname': s.get('hostname') or '',
+                      'os_name': s.get('os_name') or '',
                       'spark': database.spark_stats(s['id'])})
     vals = [i for i in items if i['cpu'] is not None]
     return jsonify({'ok': True, 'total': len(servers), 'online': online,
@@ -1936,6 +2048,7 @@ def _collect_stats(sid):
     except Exception:
         pool.drop(sid)
         return None
+    database.set_server_meta(sid, st.get('hostname') or '', st.get('os') or '')
     disks = st.get('disks') or [{}]
     root = next((d for d in disks if d.get('mount') == '/'), disks[0])
     rx = sum(n['rx'] for n in st.get('nets', []) if n['iface'] != 'lo')

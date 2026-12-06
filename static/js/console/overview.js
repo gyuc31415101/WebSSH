@@ -111,6 +111,8 @@ function themeColor(varName, fallback) {
   const v = getComputedStyle(document.body).getPropertyValue(varName).trim();
   return v || fallback;
 }
+// 一键明暗切换：立即按新主题变量重绘环形轨道与图表（平时由 5 秒轮询自动刷新）
+window.addEventListener('ws:themechange', () => { if (OV) renderOverview(); });
 function ovChartTab(m) {
   ovChartMode = m;
   document.getElementById('tabNet').classList.toggle('active', m === 'net');

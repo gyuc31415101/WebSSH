@@ -22,11 +22,21 @@
         {% block head %}{% endblock %}
 
         <!-- 应用级补充样式：仅覆盖 Minia 未提供的部分（终端、总览图表等） -->
-        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261206k" rel="stylesheet" type="text/css">
+        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261206t" rel="stylesheet" type="text/css">
 
     </head>
 
     <body class="{% block body_class %}{% endblock %}">
+
+        <script>
+        /* 一键暗黑模式：渲染前恢复已保存的主题，避免深色模式下切换页面出现浅色闪烁 */
+        (function () {
+            var m = localStorage.getItem('ws-theme') === 'dark' ? 'dark' : 'light';
+            document.body.setAttribute('data-bs-theme', m);
+            document.body.setAttribute('data-topbar', localStorage.getItem('ws-topbar') || m);
+            document.body.setAttribute('data-sidebar', localStorage.getItem('ws-sidebar') || m);
+        })();
+        </script>
 
         <!-- Begin page -->
         <div id="layout-wrapper">
@@ -66,7 +76,7 @@
 
                         <div class="dropdown d-none d-sm-inline-block">
                             <button type="button" class="btn header-item" id="mode-setting-btn" title="切换明暗模式">
-                                <i class="mdi mdi-moon-outline font-size-16 layout-mode-dark"></i>
+                                <i class="mdi mdi-weather-night font-size-16 layout-mode-dark"></i>
                                 <i class="mdi mdi-white-balance-sunny font-size-16 layout-mode-light"></i>
                             </button>
                         </div>
@@ -368,6 +378,29 @@
                 var def = document.getElementById('sidebar-size-default');
                 if (def) def.checked = true;
             }
+        })();
+
+        /* ---------------- 一键暗黑模式 / 恢复：主题持久化 ----------------
+           app.js 已先绑定切换逻辑（修改 data-bs-theme / data-topbar / data-sidebar），
+           这里在切换完成后读取结果写入 localStorage，并广播事件供图表等立即重绘。 */
+        (function () {
+            function wsSaveTheme() {
+                var mode = document.body.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';
+                localStorage.setItem('ws-theme', mode);
+                localStorage.setItem('ws-topbar', document.body.getAttribute('data-topbar') || mode);
+                localStorage.setItem('ws-sidebar', document.body.getAttribute('data-sidebar') || mode);
+                /* app.js 切回浅色时漏同步「布局模式」单选，这里补齐 */
+                var lm = document.getElementById('layout-mode-' + mode);
+                if (lm) lm.checked = true;
+                window.dispatchEvent(new CustomEvent('ws:themechange', {detail: {mode: mode}}));
+            }
+            var btn = document.getElementById('mode-setting-btn');
+            if (btn) btn.addEventListener('click', wsSaveTheme);
+            ['layout-mode', 'topbar-color', 'sidebar-color'].forEach(function (name) {
+                document.querySelectorAll('input[name="' + name + '"]').forEach(function (r) {
+                    r.addEventListener('change', wsSaveTheme);
+                });
+            });
         })();
 
         /* ---------------- 全局工具：转义 / Toast / 修改密码 ---------------- */

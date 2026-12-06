@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+
+{% block title %}备份恢复 - WebSSH 管理平台{% endblock %}
+
+{% block menu %}
+<li class="menu-title">管理</li>
+
+<li>
+    <a href="{{ url_for('index') }}">
+        <i class="mdi mdi-server-network"></i>
+        <span>服务器列表</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('batch_page') }}">
+        <i class="mdi mdi-console-network-outline"></i>
+        <span>批量执行</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('audit_page') }}">
+        <i class="mdi mdi-clipboard-text-clock-outline"></i>
+        <span>操作审计</span>
+    </a>
+</li>
+<li class="mm-active">
+    <a href="{{ url_for('backup_page') }}">
+        <i class="mdi mdi-database-sync"></i>
+        <span>备份恢复</span>
+    </a>
+</li>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+            <h4 class="mb-sm-0 font-size-18">备份恢复
+                <span class="badge badge-soft-primary ms-2 align-middle font-size-12">共 {{ backups|length }} 份</span>
+            </h4>
+            <div class="page-title-right">
+                <ol class="breadcrumb m-0">
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
+                    <li class="breadcrumb-item active">备份恢复</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body py-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="btnBackup" onclick="doBackup()">
+                <i class="mdi mdi-database-plus me-1"></i>立即备份
+            </button>
+            <span class="font-size-12 text-muted">当前数据库 webssh.db（{{ db_size_text }}）· 备份保存于 backups/ 目录，按日期时间命名</span>
+            <span class="font-size-12 text-muted ms-auto">恢复前系统会自动留存一份恢复前备份</span>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>备份文件</th>
+                    <th style="width:110px">大小</th>
+                    <th style="width:170px">备份时间</th>
+                    <th style="width:200px">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for b in backups %}
+                <tr>
+                    <td class="ws-mono font-size-13">
+                        {{ b.name }}
+                        {% if '_pre-restore' in b.name %}
+                        <span class="badge badge-soft-secondary ms-1 font-size-11">恢复前自动备份</span>
+                        {% endif %}
+                    </td>
+                    <td class="font-size-12 text-muted">{{ b.size_text }}</td>
+                    <td class="ws-mono font-size-12 text-muted">{{ b.created_at }}</td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-soft-warning waves-effect py-0 font-size-12"
+                                title="用该备份覆盖当前数据库" onclick="doRestore(this, '{{ b.name }}')">恢复</button>
+                        <a class="btn btn-sm btn-soft-info waves-effect py-0 font-size-12"
+                           title="下载备份文件到本地" href="{{ url_for('api_backup_download', name=b.name) }}">下载</a>
+                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect py-0 font-size-12"
+                                title="删除该备份文件" onclick="doDelete(this, '{{ b.name }}')">删除</button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="text-center text-muted py-4">暂无备份，点击「立即备份」创建第一份备份</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function postJson(url, body) {
+    try {
+        const resp = await fetch(url, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body || {}),
+        });
+        const ct = resp.headers.get('content-type') || '';
+        return ct.includes('application/json') ? await resp.json()
+            : {ok: false, msg: `服务响应异常（HTTP ${resp.status}），请重启 WebSSH 服务后重试`};
+    } catch (e) { return {ok: false, msg: e.message}; }
+}
+
+async function doBackup() {
+    const btn = document.getElementById('btnBackup');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>备份中...';
+    const r = await postJson('/api/backup/create');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="mdi mdi-database-plus me-1"></i>立即备份';
+    toast(r.msg || (r.ok ? '备份完成' : '备份失败'), r.ok);
+    if (r.ok) setTimeout(() => location.reload(), 600);
+}
+
+async function doRestore(btn, name) {
+    if (!confirm('确定用备份「' + name + '」覆盖当前数据库？\n账户、服务器凭据等将一并恢复为该备份时的状态。\n系统会先自动留存一份恢复前备份。')) return;
+    const old = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>恢复中...';
+    const r = await postJson('/api/backup/restore', {name});
+    btn.disabled = false;
+    btn.innerHTML = old;
+    toast(r.msg || (r.ok ? '恢复完成' : '恢复失败'), r.ok);
+    if (r.ok) setTimeout(() => location.reload(), 800);
+}
+
+async function doDelete(btn, name) {
+    if (!confirm('确定删除备份「' + name + '」？该操作不可恢复。')) return;
+    const old = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>删除中...';
+    const r = await postJson('/api/backup/delete', {name});
+    btn.disabled = false;
+    btn.innerHTML = old;
+    toast(r.msg || (r.ok ? '已删除' : '删除失败'), r.ok);
+    if (r.ok) setTimeout(() => location.reload(), 600);
+}
+</script>
+{% endblock %}

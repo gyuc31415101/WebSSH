@@ -527,10 +527,14 @@ def firewall_action(server_id, action, port=None, proto='tcp', num=None, rule_ac
         else:
             target = 'DROP' if rule_action == 'DENY' else 'ACCEPT'
             cmds = [f'iptables -D INPUT -p {p} --dport {port} -j {target}' for p in protos]
-    elif action in ('enable', 'disable'):
+    elif action in ('enable', 'disable', 'restart'):
         if fw_type == 'iptables':
             raise ValueError('iptables 模式不支持整体启停')
-        if action == 'enable':
+        if action == 'restart':
+            # 重启不改变已有规则；ufw 通过 disable+enable 循环，firewalld 直接重启服务
+            cmds = ['ufw --force disable', 'ufw --force enable'] if fw_type == 'ufw' \
+                   else ['systemctl restart firewalld']
+        elif action == 'enable':
             # 启用前先放行 SSH 端口与 WebSSH 管理端口，避免断开当前连接/管理入口
             ports = _safe_ports(server_id)
             if fw_type == 'ufw':
@@ -1309,6 +1313,67 @@ def install_docker(server_id):
     if not docker_available(server_id):
         raise IOError('安装流程结束但未检测到 docker 命令，请手动检查')
     return {'installed': True}
+
+
+# 卸载支持的形态：发行版包（docker.io/docker/moby-engine）与 WebSSH 安装（官方脚本 docker-ce 系）
+_DOCKER_DISTRO_PKGS = {'apt': ['docker.io'], 'rpm': ['docker', 'moby-engine'], 'apk': ['docker', 'docker-cli']}
+_DOCKER_CE_PKGS = ['docker-ce', 'docker-ce-cli', 'containerd.io',
+                   'docker-buildx-plugin', 'docker-compose-plugin', 'docker-ce-rootless-extras']
+
+
+def docker_install_form(server_id):
+    """卸载支持的形态：apt/rpm/apk 发行版包、webssh=WebSSH 官方脚本安装（返回已装包名串）；
+    custom=自定义安装（不支持自动卸载）"""
+    groups = [(form, tool, query, _DOCKER_DISTRO_PKGS[form])
+              for form, tool, query in (('apt', 'dpkg', 'dpkg -s'), ('rpm', 'rpm', 'rpm -q'), ('apk', 'apk', 'apk info -e'))]
+    groups += [('webssh', 'dpkg', 'dpkg -s', _DOCKER_CE_PKGS), ('webssh', 'rpm', 'rpm -q', _DOCKER_CE_PKGS)]
+    parts = []
+    for form, tool, query, names in groups:
+        checks = ' '.join(f'if {query} {p} >/dev/null 2>&1; then got="$got {p}"; fi;' for p in names)
+        parts.append(f'if command -v {tool} >/dev/null 2>&1; then got=""; {checks} '
+                     f'if [ -n "$got" ]; then echo "{form}|$got"; exit 0; fi; fi')
+    out, _ = exec_command(server_id, '; '.join(parts), timeout=30)
+    line = out.strip().splitlines()[0] if out.strip() else ''
+    if '|' in line:
+        form, got = line.split('|', 1)
+        allowed = set(_DOCKER_CE_PKGS) | {n for ns in _DOCKER_DISTRO_PKGS.values() for n in ns}
+        names = [n for n in got.split() if n in allowed]
+        if names:
+            return form, ' '.join(names)
+    return 'custom', ''
+
+
+def uninstall_docker(server_id, purge=False):
+    """卸载 Docker：仅限发行版包 / WebSSH 安装两种形态，先停服再移除；
+    自定义安装不支持自动卸载；purge 时连数据目录与配置一起删除"""
+    if not docker_available(server_id):
+        raise ValueError('Docker 未安装，无需卸载')
+    form, payload = docker_install_form(server_id)
+    if form == 'custom':
+        raise IOError('仅支持卸载发行版包 / WebSSH 安装的 Docker，当前为自定义安装，请手动卸载')
+    exec_command(server_id,
+                 'systemctl disable --now docker docker.socket containerd 2>/dev/null || true; '
+                 'command -v rc-service >/dev/null 2>&1 && rc-service docker stop 2>/dev/null; true',
+                 timeout=120)
+    if form == 'apk':
+        cmd = f'apk del {payload}'
+    else:
+        pkg = _pkg_manager(server_id)
+        if pkg == 'apt':
+            cmd = f'DEBIAN_FRONTEND=noninteractive apt-get purge -y {payload}'
+            if form == 'apt':
+                # 发行版形态连带清理 containerd/runc 依赖，整组失败回退仅 purge 已装包
+                cmd = (f'DEBIAN_FRONTEND=noninteractive apt-get purge -y {payload} containerd runc '
+                       f'|| DEBIAN_FRONTEND=noninteractive apt-get purge -y {payload}')
+        else:
+            cmd = f'zypper -n remove {payload}' if pkg == 'zypper' else f'{pkg} remove -y {payload}'
+    out, _ = exec_command(server_id, cmd + ' 2>&1; echo __RC=$?', timeout=300)
+    if '__RC=0' not in out:
+        raise IOError('卸载 Docker 包失败: ' + out.strip()[-300:])
+    exec_command(server_id, 'pkill -x dockerd 2>/dev/null; pkill -x containerd 2>/dev/null; true', timeout=15)
+    if purge:
+        exec_command(server_id, 'rm -rf /var/lib/docker /var/lib/containerd /etc/docker', timeout=120)
+    return {'form': form, 'purge': bool(purge)}
 
 
 def _docker_json_rows(server_id, cmd):

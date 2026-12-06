@@ -9,6 +9,7 @@ venv/
 *.db
 *.sqlite
 *.sqlite3
+backups/
 
 # 凭据加密密钥
 webssh.key

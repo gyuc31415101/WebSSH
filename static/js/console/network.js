@@ -70,6 +70,7 @@ async function loadFirewall(manual) {
     : '<i class="mdi mdi-play-outline me-1"></i>启用防火墙';
   tg.className = 'btn btn-sm waves-effect ' + (FW.active ? 'btn-soft-danger' : 'btn-primary');
   tg.style.display = FW.can_toggle && !missing ? '' : 'none';
+  fwQuickBtns();
   document.getElementById('fwNote').textContent = FW.note || '';
   renderFwRules();
   document.getElementById('fwRaw').textContent = FW.raw || '';
@@ -117,15 +118,46 @@ function fwToggle() {
   if (!confirm(warn)) return;
   fwAction({action: enabling ? 'enable' : 'disable'}, '操作完成');
 }
+/* 状态栏快捷按钮：未安装 / iptables 不支持整体启停时全禁用 */
+function fwQuickBtns() {
+  const ins = !!FW && FW.installed !== false && !!FW.can_toggle;
+  const run = ins && !!FW.active;
+  document.getElementById('fwQStop').disabled = !run;
+  document.getElementById('fwQStart').disabled = !ins || run;
+  document.getElementById('fwQRestart').disabled = !run;
+}
+async function fwQuick(action) {
+  if (!FW || FW.installed === false || !FW.can_toggle) return;
+  if (action === 'start') {
+    if (!confirm('启用前将自动放行 SSH 端口与 WebSSH 管理端口，避免断开当前连接。继续？')) return;
+  } else if (action === 'stop') {
+    if (!confirm('停用防火墙将移除全部包过滤保护，继续？')) return;
+  } else if (!confirm('重启防火墙？现有规则保持不变。')) return;
+  ['fwQStop', 'fwQStart', 'fwQRestart'].forEach(id => document.getElementById(id).disabled = true);
+  const map = {start: ['enable', '防火墙已启用'], stop: ['disable', '防火墙已停用'], restart: ['restart', '防火墙已重启']};
+  await fwAction({action: map[action][0]}, map[action][1]);
+  fwQuickBtns();
+}
+/* --- 面板级 Loading：只遮罩防火墙面板，左侧菜单可用；切走随面板隐藏、切回自动恢复 --- */
+let fwLoadingTimer = null;
+function fwLoadingShow(msg, sub) {
+  document.getElementById('fwLoadingMsg').textContent = msg || '正在处理...';
+  document.getElementById('fwLoadingSub').textContent = sub || '期间可切换左侧菜单使用其他功能，请勿关闭或刷新页面';
+  const start = Date.now();
+  const tick = () => { document.getElementById('fwLoadingTime').textContent = '已耗时 ' + Math.floor((Date.now() - start) / 1000) + ' 秒'; };
+  tick(); clearInterval(fwLoadingTimer); fwLoadingTimer = setInterval(tick, 1000);
+  document.getElementById('fwLoading').classList.remove('d-none');
+}
+function fwLoadingHide() { clearInterval(fwLoadingTimer); fwLoadingTimer = null; document.getElementById('fwLoading').classList.add('d-none'); }
 async function fwInstall() {
   if (!confirm('检测到目标机未安装防火墙。\n自动安装（apt/apk→ufw，yum/dnf/zypper→firewalld）并启用？\n会先放行 SSH 端口与 WebSSH 管理端口，避免断连。')) return;
   const btn = document.getElementById('fwInstallBtn');
   btn.disabled = true;
   btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>安装中...';
-  wsLoadingShow('正在安装并启用防火墙', '可能需要几分钟，请勿关闭或刷新页面');
+  fwLoadingShow('正在安装并启用防火墙', '可能需要几分钟，期间可切换左侧菜单使用其他功能');
   const r = await fetch(`/api/servers/${SID}/firewall/install`, {method: 'POST'})
     .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
-  wsLoadingHide();
+  fwLoadingHide();
   btn.disabled = false;
   btn.innerHTML = '<i class="mdi mdi-download me-1"></i>自动安装防火墙';
   toast(r.ok ? '防火墙已安装并启用' : ('安装失败: ' + (r.msg || '')), r.ok);

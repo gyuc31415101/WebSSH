@@ -23,6 +23,12 @@
         <span>操作审计</span>
     </a>
 </li>
+<li>
+    <a href="{{ url_for('backup_page') }}">
+        <i class="mdi mdi-database-sync"></i>
+        <span>备份恢复</span>
+    </a>
+</li>
 {% endblock %}
 
 {% block content %}
@@ -59,6 +65,9 @@
             </select>
             <button type="submit" class="btn btn-sm btn-primary waves-effect waves-light">筛选</button>
             <a href="{{ url_for('audit_page') }}" class="btn btn-sm btn-light waves-effect">重置</a>
+            <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="clearAudit()" {% if not total %}disabled{% endif %}>
+                <i class="mdi mdi-delete-outline me-1"></i>清空日志
+            </button>
             <span class="font-size-12 text-muted ms-auto">保留最近 5000 条记录</span>
         </form>
     </div>
@@ -80,7 +89,7 @@
                     <td class="ws-mono font-size-12 text-muted">{{ r.created_at }}</td>
                     <td><b>{{ r.username }}</b></td>
                     <td class="ws-mono font-size-12">{{ r.ip }}</td>
-                    <td><span class="badge badge-soft-{{ 'danger' if r.action in ('删除服务器', '删除文件', '结束进程', '屏蔽 IP', '登录失败', '防火墙操作') else ('warning' if r.action in ('编辑服务器', '修改权限', '修改属主', '应用网络配置', '批量执行') else 'primary') }}">{{ r.action }}</span></td>
+                    <td><span class="badge badge-soft-{{ 'danger' if r.action in ('删除服务器', '删除文件', '结束进程', '屏蔽 IP', '登录失败', '防火墙操作', '清空审计日志') else ('warning' if r.action in ('编辑服务器', '修改权限', '修改属主', '应用网络配置', '批量执行') else 'primary') }}">{{ r.action }}</span></td>
                     <td class="font-size-13">{{ r.target }}</td>
                     <td class="font-size-12 text-muted ws-audit-detail" title="{{ r.detail }}">{{ r.detail }}</td>
                 </tr>
@@ -107,4 +116,16 @@
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function clearAudit() {
+    if (!confirm('确定清空全部审计日志？该操作不可恢复。')) return;
+    const r = await fetch('/api/audit/clear', {method: 'POST'})
+        .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+    toast(r.msg || (r.ok ? '已清空' : '清空失败'), r.ok);
+    if (r.ok) setTimeout(() => location.href = '{{ url_for("audit_page") }}', 600);
+}
+</script>
 {% endblock %}

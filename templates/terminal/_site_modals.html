@@ -23,7 +23,10 @@
                     </div>
                     <div class="col-md-8 mb-3 st-f" id="stGRoot">
                         <label class="form-label" for="stFRoot"><span id="stRootLabel">根目录</span> <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control ws-mono" id="stFRoot" placeholder="/www/wwwroot">
+                        <div class="input-group">
+                            <input type="text" class="form-control ws-mono" id="stFRoot" placeholder="/">
+                            <button class="btn btn-light waves-effect" type="button" onclick="stRootPickOpen()" title="浏览服务器目录选择"><i class="mdi mdi-folder-open-outline"></i></button>
+                        </div>
                     </div>
                     <div class="col-md-4 mb-3 st-f" id="stGPort">
                         <label class="form-label" for="stFPort"><span id="stPortLabel">监听端口</span> <span class="text-danger d-none" id="stPortReq">*</span></label>
@@ -40,6 +43,7 @@
                     <div class="col-12 mb-3 st-f" id="stGCmd">
                         <label class="form-label" for="stFCmd">启动命令 <span class="text-danger">*</span></label>
                         <textarea class="form-control ws-mono" id="stFCmd" rows="2" spellcheck="false" placeholder="如 java -jar app.jar --server.port=8080 / node app.js / ./myapp"></textarea>
+                        <div class="form-text d-none" id="stCmdHint"></div>
                     </div>
                     <div class="col-md-4 mb-3 st-f" id="stGUser">
                         <label class="form-label" for="stFUser">运行用户</label>
@@ -83,6 +87,14 @@
                 <select class="form-select" id="stVerSelect"></select>
                 <div class="form-text">生产环境建议选稳定版本；指定版本从官方源下载，需目标服务器可访问外网，Nginx/PHP/Python 为源码编译安装耗时较长。多版本可并存，随时可切换。</div>
                 <div class="text-danger font-size-12 mt-2 d-none" id="stVerMsg"></div>
+                <!-- 卸载行：仅发行版包 / WebSSH 安装形态可卸载；Python 为运行环境禁止卸载 -->
+                <div class="border-top pt-2 mt-3 d-none" id="stVerUninstallRow">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" id="stVerUninstallBtn" onclick="stVerUninstall()">卸载</button>
+                        <span class="font-size-12 text-muted">仅支持卸载发行版包 / WebSSH 安装的版本，卸载后依赖该环境的站点 / 项目将无法运行</span>
+                    </div>
+                </div>
+                <div class="font-size-12 text-muted mt-2 d-none" id="stVerUninstallHint"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
@@ -134,13 +146,14 @@
                                 <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
                                     <b class="font-size-13">配置接管</b>
                                     <span class="badge badge-soft-success d-none" id="stNgTakeBadge">已接管</span>
-                                    <span class="font-size-12 text-muted">手工填写或扫描服务器上的 Nginx 主配置，接管后路径将保存，无需再次查找</span>
+                                    <span class="font-size-12 text-muted">手工填写、扫描或选择服务器上的 Nginx 主配置，接管后路径将保存，无需再次查找</span>
                                     <button type="button" class="btn btn-sm btn-soft-secondary waves-effect ms-auto py-0 d-none" id="stNgReleaseBtn" onclick="stNgRelease()">取消接管</button>
                                 </div>
                                 <div class="d-flex gap-2 flex-wrap">
                                     <input type="text" class="form-control form-control-sm ws-mono" id="stNgTakePath" style="max-width:420px" placeholder="如 /usr/local/nginx/conf/nginx.conf">
                                     <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="stNgTakeBtn" onclick="stNgTakeover()">接管</button>
-                                    <button type="button" class="btn btn-sm btn-soft-info waves-effect" id="stNgScanBtn" onclick="stNgScan()">扫描配置</button>
+                                    <button type="button" class="btn btn-sm btn-soft-primary waves-effect" id="stNgScanBtn" onclick="stNgScan()"><i class="mdi mdi-file-search-outline me-1"></i>扫描配置</button>
+                                    <button type="button" class="btn btn-sm btn-soft-info waves-effect" onclick="stNgPickOpen()"><i class="mdi mdi-folder-open-outline me-1"></i>选择文件</button>
                                 </div>
                                 <div id="stNgScanList" class="mt-2"></div>
                             </div>
@@ -172,6 +185,50 @@
                             <pre class="ws-logview" id="stNgLogView" style="max-height:460px"></pre>
                         </div>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 网站管理 · Nginx 接管文件选择（叠开在 Nginx 管理弹窗之上，浏览远端目录选取主配置） -->
+<div class="modal fade" id="stNgPickModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title font-size-15" id="stNgPickTitle">选择 Nginx 配置文件</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+                    <button type="button" class="btn btn-sm btn-light waves-effect" onclick="stNgPickUp()" title="上一级">
+                        <i class="mdi mdi-arrow-up-bold-outline"></i>
+                    </button>
+                    <div class="input-group input-group-sm flex-grow-1 ws-pathbar" style="min-width:280px">
+                        <input type="text" class="form-control ws-mono" id="stNgPickPath" placeholder="输入目录路径后回车跳转" onkeydown="if(event.key==='Enter')stNgPickLoad(this.value.trim())">
+                        <button class="btn btn-light waves-effect" type="button" onclick="stNgPickLoad(document.getElementById('stNgPickPath').value.trim())">转到</button>
+                        <button class="btn btn-light waves-effect" type="button" onclick="stNgPickLoad(stNgPickCur)"><i class="mdi mdi-refresh"></i> 刷新</button>
+                    </div>
+                </div>
+                <div class="d-flex gap-1 flex-wrap mb-2" id="stNgPickQuick"></div>
+                <div class="ws-filelist border rounded" style="max-height:380px">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:46%">名称</th>
+                                <th style="width:12%">大小</th>
+                                <th style="width:22%">修改时间</th>
+                                <th style="width:20%">权限</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stNgPickList"></tbody>
+                    </table>
+                </div>
+                <div class="font-size-12 text-muted mt-2" id="stNgPickHint">单击目录进入，单击文件选中，双击文件直接确认</div>
+            </div>
+            <div class="modal-footer">
+                <span class="font-size-12 text-muted ws-mono me-auto text-truncate" id="stNgPickSel" style="max-width:60%"></span>
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" id="stNgPickOk" onclick="stNgPickConfirm()" disabled>选择此文件</button>
             </div>
         </div>
     </div>

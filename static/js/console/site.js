@@ -14,6 +14,21 @@ const ST_LABELS = {overview: '总览', php: 'PHP项目', java: 'Java项目', nod
 const ST_NGINX_TYPES = ['php', 'proxy', 'html'];
 const ST_TYPE_ENVS = {php: ['nginx', 'php'], html: ['nginx'], proxy: ['nginx'],
   java: ['java'], node: ['node'], go: ['go'], python: ['python'], net: ['dotnet'], other: []};
+/* 启动命令按项目类型给出示例占位与提示：[placeholder, form-text] */
+const ST_CMD_EG = {
+  java: ['如 java -jar app.jar --server.port=8080',
+    '命令在项目路径下执行，jar 包可用相对路径；监听端口需与项目端口一致'],
+  node: ['如 node app.js 或 npm run start',
+    '命令在项目路径下执行；使用 npm/yarn 启动前请先在项目中安装依赖'],
+  go: ['如 ./myapp --port 8080',
+    '填写编译后的二进制可执行文件，相对项目路径；请确保文件有执行权限'],
+  python: ['如 python3 app.py 或 gunicorn -w 4 -b 0.0.0.0:8080 app:app',
+    '虚拟环境请填完整解释器路径，如 ./venv/bin/python app.py；监听地址建议 0.0.0.0'],
+  net: ['如 dotnet MyApp.dll --urls http://0.0.0.0:8080',
+    '填写发布（dotnet publish）产物中的 dll，相对项目路径；--urls 指定监听地址端口，需与项目端口一致'],
+  other: ['如 ./start.sh 或 /usr/bin/myapp --port 8080',
+    '命令在项目路径下执行，请确保可执行文件有执行权限；前台运行勿后台化（不要加 & 或 nohup）']
+};
 
 function stModal(id) { return bootstrap.Modal.getOrCreateInstance(document.getElementById(id)); }
 
@@ -57,10 +72,12 @@ async function loadStEnv(manual) {
   stLoaded = true;
   const badge = document.getElementById('stNginxState');
   badge.textContent = '检测中'; badge.className = 'badge badge-soft-secondary';
+  ['stQStop', 'stQStart', 'stQRestart'].forEach(id => document.getElementById(id).disabled = true);
   const r = await stGet('env');
   if (!r.ok) {
     stLoaded = false; stEnv = null;
     badge.textContent = '检测失败'; badge.className = 'badge badge-soft-danger';
+    stQuickBtns();
     document.getElementById('stWrap').classList.add('d-none');
     document.getElementById('stMissing').classList.add('d-none');
     document.getElementById('stOverview').classList.add('d-none');
@@ -74,6 +91,7 @@ async function loadStEnv(manual) {
 
 /* Nginx 状态徽标：点击可安装/切换版本 */
 function stNginxBadge() {
+  stQuickBtns();
   const badge = document.getElementById('stNginxState');
   if (!stEnv) return;
   const ng = stEnv.envs.nginx;
@@ -87,6 +105,28 @@ function stNginxBadge() {
   badge.style.cursor = 'pointer';
   badge.title = ng.installed ? '点击管理 Nginx' : '点击安装 Nginx';
   badge.onclick = () => ng.installed ? stNgOpen() : stVerOpen('nginx');
+}
+
+/* 状态栏快捷按钮：未安装全禁用；运行中可停止/重启，已停止仅可启动 */
+function stQuickBtns() {
+  const ng = stEnv && stEnv.envs.nginx;
+  const ins = !!(ng && ng.installed), run = ins && !!stEnv.nginx_running;
+  document.getElementById('stQStop').disabled = !run;
+  document.getElementById('stQStart').disabled = !ins || run;
+  document.getElementById('stQRestart').disabled = !run;
+}
+async function stQuick(action) {
+  if (!stEnv || !stEnv.envs.nginx.installed) return;
+  if (stVerBusy) { toast('已有安装 / 卸载任务正在进行，请等待完成', false); return; }
+  if (action === 'stop' && !confirm('停止 Nginx？该服务器所有站点将无法访问。')) return;
+  if (action === 'restart' && !confirm('重启 Nginx？连接将短暂中断。')) return;
+  const label = {start: '启动', stop: '停止', restart: '重启'}[action];
+  ['stQStop', 'stQStart', 'stQRestart'].forEach(id => document.getElementById(id).disabled = true);
+  toast(`正在${label} Nginx...`);
+  const r = await apiPost('sites/nginx', {action});
+  toast(r.ok ? `Nginx ${label}完成` : ('操作失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) { stNgSyncRunning(r.running); if (stNgData) stNgRender(); }
+  stQuickBtns();
 }
 
 function stMissingEnvs() {
@@ -135,6 +175,35 @@ function stSwitch(sub) {
   return loadSites();
 }
 
+/* --- 面板级 Loading：安装/卸载等长耗时任务只遮罩网站管理面板 ---
+   遮罩位于 #pane-site 内部，切走时随面板一起隐藏、切回自动恢复显示；
+   任务在后台继续执行，完成后调用 stLoadingHide 关闭，左侧菜单全程可用 */
+let stLoadingTimer = null;
+function stLoadingShow(msg, sub) {
+  document.getElementById('stLoadingMsg').textContent = msg || '正在处理...';
+  document.getElementById('stLoadingSub').textContent = sub || '期间可切换左侧菜单使用其他功能，请勿关闭或刷新页面';
+  const start = Date.now();
+  const tick = () => {
+    document.getElementById('stLoadingTime').textContent =
+      '已耗时 ' + Math.floor((Date.now() - start) / 1000) + ' 秒';
+  };
+  tick();
+  clearInterval(stLoadingTimer);
+  stLoadingTimer = setInterval(tick, 1000);
+  document.getElementById('stLoading').classList.remove('d-none');
+}
+function stLoadingHide() {
+  clearInterval(stLoadingTimer);
+  stLoadingTimer = null;
+  document.getElementById('stLoading').classList.add('d-none');
+}
+/* 长任务开始前关闭网站管理弹窗，避免模态 backdrop 挡住左侧菜单 */
+function stTaskCloseModals() {
+  ['stVerModal', 'stNgModal'].forEach(id => {
+    if (document.getElementById(id).classList.contains('show')) stModal(id).hide();
+  });
+}
+
 /* --- 环境版本安装 / 切换（稳定/开发各 10 个大版本，多版本并存） --- */
 let stVerEnv = null, stVerBusy = false;
 async function stVerOpen(env) {
@@ -150,12 +219,29 @@ async function stVerOpen(env) {
   sel.disabled = true;
   sel.innerHTML = '<option>版本列表加载中...</option>';
   document.getElementById('stVerMsg').classList.add('d-none');
+  document.getElementById('stVerUninstallRow').classList.add('d-none');
+  document.getElementById('stVerUninstallHint').classList.add('d-none');
   const btn = document.getElementById('stVerSubmit');
   btn.disabled = true;
   btn.textContent = info.installed ? '切换 / 安装' : '安装';
   stModal('stVerModal').show();
   const r = await stGet(`env/versions?env=${env}`);
   if (stVerEnv !== env) return;  // 弹窗已切到其它环境
+  // 卸载入口：仅发行版包 / WebSSH 安装形态可卸载；Python 为运行环境禁止卸载；nginx 走管理弹窗
+  if (info.installed && env === 'python') {
+    const h = document.getElementById('stVerUninstallHint');
+    h.textContent = 'Python 为 WebSSH 自身运行环境，不支持卸载';
+    h.classList.remove('d-none');
+  } else if (info.installed && env !== 'nginx' && r.ok) {
+    if (r.uninstallable) {
+      document.getElementById('stVerUninstallBtn').textContent = `卸载 ${info.label}`;
+      document.getElementById('stVerUninstallRow').classList.remove('d-none');
+    } else {
+      const h = document.getElementById('stVerUninstallHint');
+      h.textContent = '仅支持卸载发行版包 / WebSSH 安装的版本，当前为自定义安装，请手动卸载';
+      h.classList.remove('d-none');
+    }
+  }
   const opt = v => {
     const note = (r.ok && v === r.current ? '（当前）' : '') +
       ((r.eol || []).includes(v) ? '（已停止支持）' : '');
@@ -183,40 +269,54 @@ async function stVerOpen(env) {
 }
 
 async function stVerSubmit() {
-  if (!stVerEnv || stVerBusy) return;
+  if (!stVerEnv) return;
+  if (stVerBusy) { toast('已有安装 / 切换任务正在进行，请等待完成', false); return; }
   const env = stVerEnv, info = stEnv.envs[env];
   const version = document.getElementById('stVerSelect').value;
   const act = info.installed ? '切换' : '安装';
   const tip = version
-    ? `${act} ${info.label} ${version}？指定版本从官方源下载${['nginx', 'php', 'python'].includes(env) ? '并源码编译，可能需要 10 分钟以上' : '，可能需要几分钟'}，期间请保持页面打开。`
+    ? `${act} ${info.label} ${version}？指定版本从官方源下载${['nginx', 'php', 'python'].includes(env) ? '并源码编译，可能需要 10 分钟以上' : '，可能需要几分钟'}，期间可切换左侧菜单使用其他功能。`
     : `在服务器上自动安装 ${info.label}？将使用系统包管理器安装，可能需要几分钟。`;
   if (!confirm(tip)) return;
   stVerBusy = true;
-  const btn = document.getElementById('stVerSubmit');
-  const old = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = `<i class="mdi mdi-loading mdi-spin me-1"></i>正在${act}...`;
-  document.getElementById('stVerSelect').disabled = true;
+  stTaskCloseModals();
   toast(`正在${act} ${info.label}${version ? ' ' + version : ''}，请稍候...`);
-  wsLoadingShow(`正在${act} ${info.label}${version ? ' ' + version : ''}`,
-    version && ['nginx', 'php', 'python'].includes(env)
-      ? '官方源源码编译安装，可能需要 10 分钟以上，请勿关闭或刷新页面'
-      : '可能需要几分钟，请勿关闭或刷新页面');
+  stLoadingShow(`正在${act} ${info.label}${version ? ' ' + version : ''}`,
+    (version && ['nginx', 'php', 'python'].includes(env)
+      ? '官方源源码编译安装，可能需要 10 分钟以上'
+      : '可能需要几分钟') + '，期间可切换左侧菜单使用其他功能');
   let r;
   try { r = await apiPost('sites/env/install', {env, version}); }
   catch (e) { r = {ok: false, msg: e.message}; }
-  wsLoadingHide();
+  stLoadingHide();
   stVerBusy = false;
-  btn.disabled = false; btn.innerHTML = old;
-  document.getElementById('stVerSelect').disabled = false;
   toast(r.ok ? (r.msg + (r.version ? '：' + r.version : '')) : (act + '失败: ' + (r.msg || '')), r.ok);
   if (r.ok) {
     stEnv = {...stEnv, envs: r.envs, nginx_running: r.nginx_running};
-    stModal('stVerModal').hide();
     stNginxBadge();
     stSwitch(stSub);
-    // 管理弹窗仍叠在底层时同步刷新其安装/运行状态
-    if (document.getElementById('stNgModal').classList.contains('show')) stNgLoad();
+  }
+}
+
+/* 卸载环境（php/java/node/go/dotnet）：后端仅限发行版包 / WebSSH 安装形态，
+   Python 为 WebSSH 自身运行环境禁止卸载 */
+async function stVerUninstall() {
+  if (stVerBusy) { toast('已有安装 / 卸载任务正在进行，请等待完成', false); return; }
+  const env = stVerEnv, info = stEnv.envs[env];
+  if (!confirm(`卸载 ${info.label}？依赖该环境的站点 / 项目将无法运行。`)) return;
+  stVerBusy = true;
+  stTaskCloseModals();
+  stLoadingShow(`正在卸载 ${info.label}`, '停止相关服务并移除安装文件，期间可切换左侧菜单使用其他功能');
+  let r;
+  try { r = await apiPost('sites/env/uninstall', {env}); }
+  catch (e) { r = {ok: false, msg: e.message}; }
+  stLoadingHide();
+  stVerBusy = false;
+  toast(r.ok ? (r.msg || `${info.label} 已卸载`) : ('卸载失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) {
+    stEnv = {...stEnv, envs: r.envs, nginx_running: r.nginx_running};
+    stNginxBadge();
+    stSwitch(stSub);
   }
 }
 
@@ -380,6 +480,7 @@ async function stNgSvc(action) {
 }
 
 async function stNgUninstall() {
+  if (stVerBusy) { toast('已有安装 / 卸载任务正在进行，请等待完成', false); return; }
   if (!stNgData || !stNgData.uninstallable) {
     toast('仅支持卸载发行版包 / WebSSH 源码安装的 Nginx', false);
     return;
@@ -389,11 +490,14 @@ async function stNgUninstall() {
     ? '卸载 Nginx 并删除 /etc/nginx（含全部站点配置与备份）、/var/log/nginx？不可恢复！'
     : '卸载 Nginx？该服务器所有站点将无法访问（默认保留配置文件）。';
   if (!confirm(msg)) return;
-  wsLoadingShow('正在卸载 Nginx', '停止服务并移除安装文件，请勿关闭或刷新页面');
+  stVerBusy = true;
+  stTaskCloseModals();
+  stLoadingShow('正在卸载 Nginx', '停止服务并移除安装文件，期间可切换左侧菜单使用其他功能');
   let r;
   try { r = await apiPost('sites/nginx/uninstall', {purge}); }
   catch (e) { r = {ok: false, msg: e.message}; }
-  wsLoadingHide();
+  stLoadingHide();
+  stVerBusy = false;
   toast(r.ok ? (r.msg || 'Nginx 已卸载') : ('卸载失败: ' + (r.msg || '')), r.ok);
   if (r.ok) {
     document.getElementById('stNgUninstallPurge').checked = false;
@@ -451,6 +555,122 @@ async function stNgScan() {
       ${c.managed ? '' : `<button type="button" class="btn btn-sm btn-soft-primary waves-effect ms-auto py-0" onclick="stNgTakeover('${esc(c.path)}')">接管</button>`}
     </div>`).join('') ||
     '<div class="text-muted font-size-12">未扫描到 nginx.conf，可手工填写完整路径后接管</div>');
+}
+
+/* --- 接管文件选择：浏览远端目录选取主配置，叠开在 Nginx 管理弹窗之上 --- */
+const stNgPickEl = document.getElementById('stNgPickModal');
+stNgPickEl.addEventListener('show.bs.modal', () => {
+  stNgPickEl.style.zIndex = document.querySelector('.modal.show') ? '1065' : '';
+});
+stNgPickEl.addEventListener('shown.bs.modal', () => {
+  if (!stNgPickEl.style.zIndex) return;
+  const bds = document.querySelectorAll('.modal-backdrop.show');
+  if (bds.length) bds[bds.length - 1].style.zIndex = '1060';
+});
+stNgPickEl.addEventListener('hidden.bs.modal', () => {
+  stNgPickEl.style.zIndex = '';
+  // 顶层弹窗关闭后底层弹窗仍在：恢复 body 滚动锁定
+  if (document.querySelector('.modal.show')) {
+    document.body.classList.add('modal-open');
+    document.body.style.overflow = 'hidden';
+  }
+});
+let stNgPickCur = '/', stNgPickSelPath = '', stNgPickMode = 'file';
+const ST_NG_PICK_QUICK = ['/etc/nginx', '/usr/local/nginx/conf', '/usr/local/openresty/nginx/conf',
+  '/www/server/nginx/conf', '/opt/nginx/conf'];
+const ST_ROOT_PICK_QUICK = ['/www/wwwroot', '/www', '/opt', '/home', '/srv'];
+
+function stNgPickOpen() {
+  stNgPickMode = 'file';
+  document.getElementById('stNgPickTitle').textContent = '选择 Nginx 配置文件';
+  document.getElementById('stNgPickHint').textContent = '单击目录进入，单击文件选中，双击文件直接确认';
+  document.getElementById('stNgPickOk').textContent = '选择此文件';
+  const cur = document.getElementById('stNgTakePath').value.trim();
+  stNgPickSelPath = '';
+  document.getElementById('stNgPickSel').textContent = '';
+  document.getElementById('stNgPickOk').disabled = true;
+  document.getElementById('stNgPickQuick').innerHTML = ST_NG_PICK_QUICK.map(p =>
+    `<button type="button" class="btn btn-sm btn-light waves-effect py-0 font-size-12 ws-mono" onclick="stNgPickLoad('${p}')">${p}</button>`).join('');
+  stModal('stNgPickModal').show();
+  // 默认从已填路径的所在目录开始，未填则从 /etc/nginx 开始
+  stNgPickLoad(cur ? (cur.replace(/\/[^/]*$/, '') || '/') : '/etc/nginx');
+}
+
+/* 项目路径/根目录选择：复用同一浏览器，目录模式确认选中当前所在目录 */
+async function stRootPickOpen() {
+  stNgPickMode = 'dir';
+  stNgPickSelPath = '';
+  document.getElementById('stNgPickTitle').textContent =
+    stIsNginx(stSub) ? '选择根目录' : '选择项目目录';
+  document.getElementById('stNgPickHint').textContent = '单击目录进入，确定将选中当前所在目录';
+  const okBtn = document.getElementById('stNgPickOk');
+  okBtn.textContent = '选择此目录';
+  okBtn.disabled = true;
+  document.getElementById('stNgPickSel').textContent = '';
+  document.getElementById('stNgPickQuick').innerHTML = ST_ROOT_PICK_QUICK.map(p =>
+    `<button type="button" class="btn btn-sm btn-light waves-effect py-0 font-size-12 ws-mono" onclick="stNgPickLoad('${p}')">${p}</button>`).join('');
+  stModal('stNgPickModal').show();
+  // 从已填路径开始，未填则从根目录开始；目录不存在时回退到根目录
+  const cur = document.getElementById('stFRoot').value.trim();
+  const ok = await stNgPickLoad(cur || '/');
+  if (!ok) stNgPickLoad('/');
+}
+
+async function stNgPickLoad(path) {
+  const tbody = document.getElementById('stNgPickList');
+  tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">加载中...</td></tr>';
+  const r = await apiGet('files', {path: path || '/'});
+  if (!r.ok) {
+    tbody.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-4">${esc(r.msg || '目录读取失败')}</td></tr>`;
+    return false;
+  }
+  stNgPickCur = r.path;
+  document.getElementById('stNgPickPath').value = r.path;
+  // 目录模式：当前所在目录即候选，随导航实时更新
+  if (stNgPickMode === 'dir') {
+    document.getElementById('stNgPickSel').textContent = r.path;
+    document.getElementById('stNgPickOk').disabled = false;
+  }
+  const entries = (r.entries || []).slice().sort((a, b) => (b.is_dir - a.is_dir) || a.name.localeCompare(b.name));
+  // 行样式与文件管理一致：名称/大小/修改时间/权限，目录单击进入、文件单击选中双击确认
+  tbody.innerHTML = entries.map(e => {
+    const [ic, cls] = fileIcon(e);
+    const nameCls = e.is_dir ? 'ws-fname text-primary fw-medium' : 'ws-fname';
+    const act = e.is_dir
+      ? `onclick="stNgPickLoad('${esc(e.path)}')"`
+      : (stNgPickMode === 'dir' ? ''
+        : `data-path="${esc(e.path)}" onclick="stNgPickSel(this)" ondblclick="stNgPickSel(this);stNgPickConfirm()"`);
+    return `<tr${e.is_dir || stNgPickMode === 'file' ? ' role="button"' : ''} ${act}>
+      <td><span class="${nameCls}"><i class="mdi ${ic} ${cls} me-2"></i>${esc(e.name)}</span></td>
+      <td class="text-muted">${e.is_dir ? '-' : fmtSize(e.size)}</td>
+      <td class="text-muted font-size-13">${e.mtime || ''}</td>
+      <td class="ws-mono text-muted font-size-12">${e.permissions || ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="text-center text-muted py-4">空目录</td></tr>';
+  return true;
+}
+
+function stNgPickSel(tr) {
+  stNgPickSelPath = tr.dataset.path;
+  document.querySelectorAll('#stNgPickList tr').forEach(x => x.classList.remove('table-active'));
+  tr.classList.add('table-active');
+  document.getElementById('stNgPickSel').textContent = stNgPickSelPath;
+  document.getElementById('stNgPickOk').disabled = false;
+}
+
+function stNgPickUp() {
+  const p = stNgPickCur.replace(/\/+$/, '');
+  stNgPickLoad(p.slice(0, p.lastIndexOf('/')) || '/');
+}
+
+function stNgPickConfirm() {
+  if (stNgPickMode === 'dir') {
+    document.getElementById('stFRoot').value = stNgPickCur;
+    stModal('stNgPickModal').hide();
+    return;
+  }
+  if (!stNgPickSelPath) return;
+  document.getElementById('stNgTakePath').value = stNgPickSelPath;
+  stModal('stNgPickModal').hide();
 }
 
 async function stNgTakeover(path) {
@@ -539,19 +759,18 @@ async function stNgVerLoad() {
 }
 
 async function stNgVerSwitch() {
+  if (stVerBusy) { toast('已有安装 / 切换任务正在进行，请等待完成', false); return; }
   const version = document.getElementById('stNgVerSel').value;
   if (!version) { toast('请选择要切换的版本', false); return; }
-  if (!confirm(`切换 Nginx 到 ${version}？源码编译可能需要 10 分钟以上，期间请保持页面打开。`)) return;
-  const btn = document.getElementById('stNgVerBtn');
-  const old = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>切换中...';
-  wsLoadingShow(`正在切换 Nginx 到 ${version}`, '官方源源码编译安装，可能需要 10 分钟以上，请勿关闭或刷新页面');
+  if (!confirm(`切换 Nginx 到 ${version}？源码编译可能需要 10 分钟以上，期间可切换左侧菜单使用其他功能。`)) return;
+  stVerBusy = true;
+  stTaskCloseModals();
+  stLoadingShow(`正在切换 Nginx 到 ${version}`, '官方源源码编译安装，可能需要 10 分钟以上，期间可切换左侧菜单使用其他功能');
   let r;
   try { r = await apiPost('sites/env/install', {env: 'nginx', version}); }
   catch (e) { r = {ok: false, msg: e.message}; }
-  wsLoadingHide();
-  btn.disabled = false; btn.innerHTML = old;
+  stLoadingHide();
+  stVerBusy = false;
   toast(r.ok ? (r.msg + (r.version ? '：' + r.version : '')) : ('切换失败: ' + (r.msg || '')), r.ok);
   if (r.ok) {
     stEnv = {...stEnv, envs: r.envs, nginx_running: r.nginx_running};
@@ -679,11 +898,17 @@ function stOpenEdit(id) {
   document.getElementById('stRootLabel').textContent = isNg ? '根目录' : '项目路径';
   document.getElementById('stPortLabel').textContent = isNg ? '监听端口' : '项目端口';
   document.getElementById('stFPort').placeholder = isNg ? '80' : '如 8080';
+  // 启动命令示例与提示随项目类型切换
+  const eg = ST_CMD_EG[t];
+  document.getElementById('stFCmd').placeholder = eg ? eg[0] : '';
+  const cmdHint = document.getElementById('stCmdHint');
+  cmdHint.textContent = eg ? eg[1] : '';
+  cmdHint.classList.toggle('d-none', !eg);
   // 填值
   document.getElementById('stFName').value = s ? s.name : '';
   document.getElementById('stFRemark').value = s ? s.remark : '';
   document.getElementById('stFDomains').value = s ? s.domains : '';
-  document.getElementById('stFRoot').value = s ? s.root : (isNg && t !== 'proxy' ? '/www/wwwroot' : '');
+  document.getElementById('stFRoot').value = s ? s.root : (isNg && t !== 'proxy' ? '/' : '');
   document.getElementById('stFPort').value = s ? (s.port || '') : (isNg ? 80 : '');
   document.getElementById('stFTarget').value = s ? s.target : '';
   document.getElementById('stFHost').value = s ? s.host_header : '$http_host';

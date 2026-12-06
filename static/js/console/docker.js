@@ -7,6 +7,7 @@
 
 /* ---------------- Docker 管理 ---------------- */
 let dkLoaded = false, dkReady = false, dkSub = 'overview';
+let dkInstalled = false, dkRunning = false, dkUninstallable = false;
 let dkLogId = null, dkLogModalObj = null, dkCpLogProject = null;
 let dkOvTimer = null, dkOvContainers = [], dkOvStats = [];
 let dkSel = new Set(), dkImgSel = new Set(), dkImages = [], dkCpProjects = [];
@@ -25,9 +26,27 @@ function dkBtn(color, label, onclick, tip, extra) {
   return `<button class="btn btn-sm btn-soft-${color} waves-effect${extra ? ' ' + extra : ''}" title="${tip || label}" onclick="${onclick}">${label}</button>`;
 }
 
+/* 状态栏快捷按钮：未安装全禁用；运行中可停止/重启，已停止仅可启动 */
+function dkQuickBtns() {
+  document.getElementById('dkQStop').disabled = !dkRunning;
+  document.getElementById('dkQStart').disabled = !dkInstalled || dkRunning;
+  document.getElementById('dkQRestart').disabled = !dkRunning;
+}
+async function dkQuick(action) {
+  if (!dkInstalled) return;
+  const label = {start: '启动', stop: '停止', restart: '重启'}[action];
+  if (action !== 'start' && !confirm(`${label} Docker 服务？\n停止/重启期间所有容器会中断。`)) return;
+  ['dkQStop', 'dkQStart', 'dkQRestart'].forEach(id => document.getElementById(id).disabled = true);
+  toast(`正在${label} Docker 服务...`);
+  const r = await apiPost('docker/settings/service', {action});
+  toast(r.ok ? `Docker 服务${label}完成` : ('操作失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) setTimeout(loadDocker, 1500); else dkQuickBtns();
+}
+
 async function loadDocker(manual) {
   if (manual) toast('正在检测 Docker...');
   dkLoaded = true;
+  dkInstalled = false; dkRunning = false; dkUninstallable = false; dkQuickBtns();
   const state = document.getElementById('dkState');
   state.textContent = '检测中'; state.className = 'badge badge-soft-secondary';
   const r = await fetch(`/api/servers/${SID}/docker`).then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
@@ -35,18 +54,34 @@ async function loadDocker(manual) {
     dkLoaded = false; dkReady = false;
     state.textContent = '检测失败'; state.className = 'badge badge-soft-danger';
     document.getElementById('dkSubWrap').classList.add('d-none');
+    document.getElementById('dkStopped').classList.add('d-none');
     toast('Docker 检测失败: ' + (r.msg || ''), false);
     return;
   }
+  // 卸载入口：仅发行版包 / WebSSH 安装形态可卸载；已停止与设置页两处同步渲染
+  dkUninstallable = !!r.uninstallable;
+  dkUninstallRender();
   if (!r.installed) {
     dkReady = false;
     state.textContent = '未安装'; state.className = 'badge badge-soft-warning';
     document.getElementById('dkMissing').classList.remove('d-none');
+    document.getElementById('dkStopped').classList.add('d-none');
     document.getElementById('dkSubWrap').classList.add('d-none');
     return;
   }
-  dkReady = true;
+  dkInstalled = true;
   document.getElementById('dkMissing').classList.add('d-none');
+  if (r.running === false) {
+    // 已安装但守护进程停止：保留启动入口，不加载容器数据
+    dkReady = false; dkQuickBtns();
+    state.textContent = '已停止'; state.className = 'badge badge-soft-secondary';
+    document.getElementById('dkStopped').classList.remove('d-none');
+    document.getElementById('dkSubWrap').classList.add('d-none');
+    dkStopOv();
+    return;
+  }
+  dkReady = true; dkRunning = true; dkQuickBtns();
+  document.getElementById('dkStopped').classList.add('d-none');
   document.getElementById('dkSubWrap').classList.remove('d-none');
   state.textContent = `${(r.containers || []).length} 个容器`; state.className = 'badge badge-soft-success';
   dkSwitch(dkSub);
@@ -270,19 +305,58 @@ async function dkInspect(id, name) {
     <h6 class="font-size-13">网络</h6><div class="ws-mono font-size-12 mb-3">${nets}</div>
     <h6 class="font-size-13">环境变量</h6><div class="ws-mono font-size-12 mb-0" style="max-height:200px;overflow:auto">${envs}</div>`;
 }
+/* --- 面板级 Loading：只遮罩 Docker 面板，左侧菜单可用；切走随面板隐藏、切回自动恢复 --- */
+let dkLoadingTimer = null;
+function dkLoadingShow(msg, sub) {
+  document.getElementById('dkLoadingMsg').textContent = msg || '正在处理...';
+  document.getElementById('dkLoadingSub').textContent = sub || '期间可切换左侧菜单使用其他功能，请勿关闭或刷新页面';
+  const start = Date.now();
+  const tick = () => { document.getElementById('dkLoadingTime').textContent = '已耗时 ' + Math.floor((Date.now() - start) / 1000) + ' 秒'; };
+  tick(); clearInterval(dkLoadingTimer); dkLoadingTimer = setInterval(tick, 1000);
+  document.getElementById('dkLoading').classList.remove('d-none');
+}
+function dkLoadingHide() { clearInterval(dkLoadingTimer); dkLoadingTimer = null; document.getElementById('dkLoading').classList.add('d-none'); }
 async function dkInstall() {
   if (!confirm('检测到目标机未安装 Docker。\n自动安装 Docker 并启动服务？\n（官方脚本 + Aliyun 镜像，失败回退系统包源，可能耗时数分钟）')) return;
   const btn = document.getElementById('dkInstallBtn');
   btn.disabled = true;
   btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>安装中，请稍候...';
   toast('开始安装 Docker，可能需要数分钟...');
-  wsLoadingShow('正在安装 Docker', '官方脚本 + 镜像加速，可能需要数分钟，请勿关闭或刷新页面');
+  dkLoadingShow('正在安装 Docker', '官方脚本 + 镜像加速，可能需要数分钟，期间可切换左侧菜单使用其他功能');
   const r = await fetch(`/api/servers/${SID}/docker/install`, {method: 'POST'})
     .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
-  wsLoadingHide();
+  dkLoadingHide();
   btn.disabled = false;
   btn.innerHTML = '<i class="mdi mdi-download me-1"></i>自动安装 Docker';
   toast(r.ok ? 'Docker 安装完成' : ('安装失败: ' + (r.msg || '')), r.ok);
+  if (r.ok) { dkLoaded = false; loadDocker(); }
+}
+/* 卸载入口：仅发行版包 / WebSSH 安装形态可卸载，自定义安装隐藏按钮并显示灰色提示；
+   已停止卡片与设置页两处同步渲染（purge 勾选框 id 各自独立） */
+function dkUninstallRender() {
+  const html = purgeId => dkUninstallable
+    ? `<div class="d-flex align-items-center gap-2 flex-wrap">
+         <div class="form-check mb-0"><input class="form-check-input" type="checkbox" id="${purgeId}"><label class="form-check-label font-size-12 text-muted" for="${purgeId}">同时删除数据与配置（/var/lib/docker、/etc/docker）</label></div>
+         <button type="button" class="btn btn-sm btn-soft-danger waves-effect" title="卸载 Docker，仅限发行版包 / WebSSH 安装" onclick="dkUninstall('${purgeId}')">卸载 Docker</button>
+       </div>`
+    : '<div class="form-text text-muted mb-0">仅支持卸载发行版包 / WebSSH 安装的 Docker，当前为自定义安装，请手动卸载</div>';
+  document.getElementById('dkUninstallBox').innerHTML = html('dkUninstallPurge');
+  document.getElementById('dkStopUninstallBox').innerHTML = html('dkStopUninstallPurge');
+}
+async function dkUninstall(purgeId) {
+  if (!dkInstalled) return;
+  if (!dkUninstallable) { toast('仅支持卸载发行版包 / WebSSH 安装的 Docker', false); return; }
+  const purge = document.getElementById(purgeId).checked;
+  const msg = purge
+    ? '卸载 Docker 并删除 /var/lib/docker（全部容器/镜像/存储卷数据）、/etc/docker？不可恢复！'
+    : '卸载 Docker？所有容器将停止（默认保留 /var/lib/docker 数据目录）。';
+  if (!confirm(msg)) return;
+  dkLoadingShow('正在卸载 Docker', '停止服务并移除安装包，期间可切换左侧菜单使用其他功能');
+  let r;
+  try { r = await apiPost('docker/uninstall', {purge}); }
+  catch (e) { r = {ok: false, msg: e.message}; }
+  dkLoadingHide();
+  toast(r.ok ? (r.msg || 'Docker 已卸载') : ('卸载失败: ' + (r.msg || '')), r.ok);
   if (r.ok) { dkLoaded = false; loadDocker(); }
 }
 async function dkAction(id, name, action) {

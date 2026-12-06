@@ -12,6 +12,13 @@
    Minia 默认：顶栏 70px / 侧栏 250px / 页脚 60px，整体偏空旷。
    这里统一收敛为 56 / 210 / 40，并微调菜单与顶栏细节。
    侧栏宽度只在默认（lg）模式下覆盖，紧凑（md=160px）/ 图标（sm=70px）模式沿用模板值。 */
+
+/* 一键明暗切换按钮图标：浅色显示月亮（点击进入暗黑），深色显示太阳（点击恢复）。
+   当前 static/app.min.css 版本未包含这组规则，从模板补齐。 */
+.layout-mode-light { display: none; }
+body[data-bs-theme="dark"] .layout-mode-dark { display: none; }
+body[data-bs-theme="dark"] .layout-mode-light { display: inline-block; }
+
 :root {
   --ws-header-h: 56px;
   --ws-sidebar-w: 210px;
@@ -196,7 +203,8 @@ body.ws-fullheight .page-title-row { flex: 0 0 auto; }
 .ws-pager { flex: 0 0 auto; }
 .ws-pager .btn:disabled { opacity: .4; }
 /* 批量屏蔽/解除进度遮罩：覆盖整个防火墙页，loading 更醒目且阻断重复点击 */
-#pane-fw { position: relative; }
+/* 网站管理/Docker/防火墙复用同款面板级遮罩：安装/卸载等长耗时任务只盖住本面板，左侧菜单可正常切换 */
+#pane-fw, #pane-site, #pane-docker { position: relative; }
 .ws-busy-overlay {
   position: absolute; inset: 0; z-index: 20;
   display: flex; align-items: center; justify-content: center;
@@ -328,6 +336,8 @@ tr:hover .ws-ops { opacity: 1; }
 .ws-imgbox img { max-width: 100%; max-height: 68vh; object-fit: contain; }
 
 /* ---------------- 登录 / 两步验证页 ---------------- */
+/* 模板把登录页 logo 文字固定为 --bs-dark，深色模式下改用自适应正文色 */
+body[data-bs-theme="dark"] .auth-logo .logo-txt { color: var(--bs-body-color); }
 .ws-login-panel .form-control { transition: border-color .15s, box-shadow .15s; }
 .ws-login-panel .form-control:focus {
   border-color: var(--bs-primary);

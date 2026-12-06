@@ -23,6 +23,12 @@
         <span>操作审计</span>
     </a>
 </li>
+<li>
+    <a href="{{ url_for('backup_page') }}">
+        <i class="mdi mdi-database-sync"></i>
+        <span>备份恢复</span>
+    </a>
+</li>
 {% endblock %}
 
 {% block content %}
@@ -131,15 +137,17 @@
 <div class="row" id="serverCards">
     {% for s in servers %}
     <div class="col-xl-4 col-md-6 srv-item" data-group="{{ s.group_name or '' }}"
-         data-search="{{ (s.name ~ ' ' ~ s.host ~ ' ' ~ (s.remark or '')) | lower }}">
+         data-search="{{ (s.name ~ ' ' ~ s.host ~ ' ' ~ (s.hostname or '') ~ ' ' ~ (s.remark or '')) | lower }}">
         <div class="card ws-hover" id="card-{{ s.id }}">
             <div class="card-body">
                 <div class="d-flex align-items-start">
                     <div class="flex-grow-1 overflow-hidden">
-                        <h5 class="font-size-16 text-truncate mb-1">{{ s.name }}
+                        <h5 class="font-size-16 text-truncate mb-1">
+                            <i class="mdi mdi-linux me-1 text-muted" id="os-{{ s.id }}" title="{{ s.os_name or '系统待采样' }}"></i>{{ s.name }}
                             {% if s.group_name %}<span class="badge badge-soft-info font-size-11 align-middle ms-1">{{ s.group_name }}</span>{% endif %}
                         </h5>
                         <p class="text-muted font-size-13 ws-mono mb-0">{{ s.username }}@{{ s.host }}:{{ s.port }}</p>
+                        <p class="text-muted font-size-12 mb-0 mt-1" id="hn-{{ s.id }}">主机名：<span class="ws-mono">{{ s.hostname or '待采样' }}</span></p>
                     </div>
                     <div class="flex-shrink-0 ms-2 text-end">
                         <span class="badge badge-soft-secondary" id="badge-{{ s.id }}">未检测</span>
@@ -215,7 +223,7 @@
                         <div class="col-md-6">
                             <div class="mb-3">
                                 <label class="form-label" for="f_user">登录用户名 <span class="text-danger">*</span></label>
-                                <input type="text" class="form-control" id="f_user" placeholder="root" required>
+                                <input type="text" class="form-control" id="f_user" value="root" placeholder="root" required>
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -294,7 +302,7 @@ function openForm(id) {
     document.getElementById('f_name').value = s ? s.name : '';
     document.getElementById('f_host').value = s ? s.host : '';
     document.getElementById('f_port').value = s ? s.port : 22;
-    document.getElementById('f_user').value = s ? s.username : '';
+    document.getElementById('f_user').value = s ? s.username : 'root';
     document.getElementById('f_group').value = s ? (s.group_name || '') : '';
     document.getElementById('f_pass').value = '';
     document.getElementById('f_pass').placeholder = s ? '留空表示不修改密码' : '密码认证';
@@ -439,6 +447,35 @@ document.getElementById('importFile').addEventListener('change', async e => {
     if (r.ok) setTimeout(() => location.reload(), 800);
 });
 
+/* ---------------- 主机名 / 系统图标 ---------------- */
+// 按 PRETTY_NAME 关键字匹配发行版图标与品牌色，未识别回退 Tux
+function osIcon(os) {
+    const t = (os || '').toLowerCase();
+    if (t.includes('ubuntu')) return ['mdi-ubuntu', '#E95420'];
+    if (t.includes('debian')) return ['mdi-debian', '#D70A53'];
+    if (t.includes('centos')) return ['mdi-centos', '#932279'];
+    if (t.includes('red hat') || t.includes('rhel') || t.includes('rocky') || t.includes('alma')) return ['mdi-redhat', '#EE0000'];
+    if (t.includes('fedora')) return ['mdi-fedora', '#51A2DA'];
+    if (t.includes('mint')) return ['mdi-linux-mint', '#87CF3E'];
+    if (t.includes('arch')) return ['mdi-arch', '#1793D1'];
+    if (t.includes('gentoo')) return ['mdi-gentoo', '#54487A'];
+    if (t.includes('freebsd')) return ['mdi-freebsd', '#AB2B28'];
+    if (t.includes('windows')) return ['mdi-microsoft-windows', '#0078D6'];
+    if (t.includes('darwin') || t.includes('mac os')) return ['mdi-apple', ''];
+    return ['mdi-linux', ''];
+}
+function applyMeta(it) {
+    const icon = document.getElementById('os-' + it.id);
+    if (icon && it.os_name) {
+        const [cls, color] = osIcon(it.os_name);
+        icon.className = 'mdi ' + cls + ' me-1';
+        icon.style.color = color;
+        icon.title = it.os_name;
+    }
+    const hn = document.getElementById('hn-' + it.id);
+    if (hn && it.hostname) hn.innerHTML = '主机名：<span class="ws-mono">' + esc(it.hostname) + '</span>';
+}
+
 /* ---------------- 仪表盘汇总 + 迷你趋势 ---------------- */
 function sparkSvg(vals) {
     if (!vals || vals.length < 2) return '';
@@ -457,6 +494,7 @@ async function loadSummary() {
     document.getElementById('sumOffline').textContent = r.offline;
     document.getElementById('sumAvg').textContent = `${r.avg_cpu}% / ${r.avg_mem}%`;
     r.servers.forEach(it => {
+        applyMeta(it);
         const mini = document.getElementById('mini-' + it.id);
         const spark = document.getElementById('spark-' + it.id);
         const badge = document.getElementById('badge-' + it.id);
@@ -473,6 +511,7 @@ async function loadSummary() {
 
 // 进入页面由汇总轮询统一驱动在线状态，手动“全部检测”仍走实时探测
 window.addEventListener('load', () => {
+    SERVERS.forEach(applyMeta);
     renderGroupChips();
     loadSummary();
     setInterval(loadSummary, 10000);
