@@ -22,7 +22,7 @@
         {% block head %}{% endblock %}
 
         <!-- 应用级补充样式：仅覆盖 Minia 未提供的部分（终端、总览图表等） -->
-        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261206b" rel="stylesheet" type="text/css">
+        <link href="{{ url_for('static', filename='css/style.css') }}?v=20261206k" rel="stylesheet" type="text/css">
 
     </head>
 
@@ -336,6 +336,16 @@
 
         <!-- 全局 Toast 容器 -->
         <div class="toast-container position-fixed top-0 end-0 p-3" id="wsToastArea" style="z-index: 1200;"></div>
+
+        <!-- 全局全屏 Loading（软件安装等长耗时任务） -->
+        <div class="ws-loading d-none" id="wsLoading">
+            <div class="text-center text-white px-3">
+                <div class="spinner-border mb-3" role="status" style="width:3rem;height:3rem"></div>
+                <div class="fs-6 fw-bold" id="wsLoadingMsg">正在处理...</div>
+                <div class="font-size-12 mt-1 opacity-75" id="wsLoadingSub">请勿关闭或刷新页面</div>
+                <div class="font-size-12 mt-2 ws-mono" id="wsLoadingTime">已耗时 0 秒</div>
+            </div>
+        </div>
 
         <!-- JAVASCRIPT -->
         <script src="{{ url_for('static', filename='js/jquery.min.js') }}"></script>

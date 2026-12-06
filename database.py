@@ -114,6 +114,12 @@ def init_db():
                     remark TEXT DEFAULT '',
                     created_at TEXT DEFAULT (datetime('now','localtime'))
                 );
+        CREATE TABLE IF NOT EXISTS nginx_settings (
+            server_id INTEGER PRIMARY KEY,
+            conf_path TEXT NOT NULL,
+            bin_path TEXT DEFAULT '',
+            updated_at TEXT DEFAULT (datetime('now','localtime'))
+        );
         CREATE TABLE IF NOT EXISTS alert_rules (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             server_id INTEGER NOT NULL,
@@ -259,6 +265,7 @@ def delete_server(server_id):
     conn.execute('DELETE FROM servers WHERE id = ?', (server_id,))
     conn.execute('DELETE FROM stats_history WHERE server_id = ?', (server_id,))
     conn.execute('DELETE FROM alert_rules WHERE server_id = ?', (server_id,))
+    conn.execute('DELETE FROM nginx_settings WHERE server_id = ?', (server_id,))
     conn.commit()
     conn.close()
 
@@ -526,7 +533,7 @@ def delete_cron(task_id):
     conn.close()
 
 
-# ---------------- 网址管理（站点/项目） ----------------
+# ---------------- 网站管理（站点/项目） ----------------
 
 SITE_FIELDS = ('name', 'type', 'domains', 'root', 'port', 'target', 'host_header',
                'cmd', 'run_user', 'env_vars', 'autostart', 'enabled', 'remark')
@@ -576,5 +583,32 @@ def update_site(site_id, **kw):
 def delete_site(site_id):
     conn = get_db()
     conn.execute('DELETE FROM sites WHERE id = ?', (site_id,))
+    conn.commit()
+    conn.close()
+
+
+# ---------------- Nginx 接管设置（每服务器持久化配置路径） ----------------
+
+def get_nginx_setting(server_id):
+    conn = get_db()
+    row = conn.execute('SELECT * FROM nginx_settings WHERE server_id = ?', (server_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def set_nginx_setting(server_id, conf_path, bin_path=''):
+    conn = get_db()
+    conn.execute(
+        'INSERT INTO nginx_settings (server_id, conf_path, bin_path) VALUES (?,?,?) '
+        'ON CONFLICT(server_id) DO UPDATE SET conf_path=excluded.conf_path, '
+        'bin_path=excluded.bin_path, updated_at=datetime("now","localtime")',
+        (server_id, conf_path, bin_path))
+    conn.commit()
+    conn.close()
+
+
+def delete_nginx_setting(server_id):
+    conn = get_db()
+    conn.execute('DELETE FROM nginx_settings WHERE server_id = ?', (server_id,))
     conn.commit()
     conn.close()

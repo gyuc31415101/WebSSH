@@ -103,6 +103,26 @@ function rateStr(b) {
   if (b < 1048576) return (b / 1024).toFixed(1) + ' KB/s';
   return (b / 1048576).toFixed(1) + ' MB/s';
 }
+/* ---------------- 全局全屏 Loading（软件安装等长耗时任务） ---------------- */
+let wsLoadingTimer = null;
+function wsLoadingShow(msg, sub) {
+  document.getElementById('wsLoadingMsg').textContent = msg || '正在处理...';
+  document.getElementById('wsLoadingSub').textContent = sub || '请勿关闭或刷新页面';
+  const start = Date.now();
+  const tick = () => {
+    document.getElementById('wsLoadingTime').textContent =
+      '已耗时 ' + Math.floor((Date.now() - start) / 1000) + ' 秒';
+  };
+  tick();
+  clearInterval(wsLoadingTimer);
+  wsLoadingTimer = setInterval(tick, 1000);
+  document.getElementById('wsLoading').classList.remove('d-none');
+}
+function wsLoadingHide() {
+  clearInterval(wsLoadingTimer);
+  wsLoadingTimer = null;
+  document.getElementById('wsLoading').classList.add('d-none');
+}
 /* ---------------- 通用客户端分页（页大小按可视区域高度自适应） ---------------- */
 function renderPaged(st, items, areaSel, bodySel, rowHtml, emptyHtml, ids, estRowH) {
   const area = document.querySelector(areaSel), body = document.querySelector(bodySel);
@@ -127,11 +147,15 @@ function renderPaged(st, items, areaSel, bodySel, rowHtml, emptyHtml, ids, estRo
     if (fit !== st.size) { st.size = fit; draw(); }
   } else draw();
 }
-// 初次进入：按 URL 哈希恢复功能面板（默认设备总览，待脚本全部解析后启动）
-setTimeout(() => {
+// 初次进入：按 URL 哈希恢复功能面板（默认设备总览）
+// 须等 DOMContentLoaded：冷加载时 0ms 定时器可能抢在后续模块脚本（overview.js 等）
+// 的网络加载间隙执行，导致 startOverview 等函数尚未定义而 ReferenceError
+function wsBoot() {
   const {tab, sub} = tabFromHash();
   if (tab === 'docker' && DK_SUBS.includes(sub)) dkSub = sub;
   if (tab === 'site' && ST_SUBS.includes(sub)) stSub = sub;
   if (tab !== 'overview') activateTab(tab, false); else startOverview();
   history.replaceState({tab}, '', tabHash(tab));
-}, 0);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wsBoot);
+else wsBoot();

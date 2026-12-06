@@ -1,22 +1,23 @@
-    <!-- ============ 网址管理 ============ -->
+    <!-- ============ 网站管理 ============ -->
     <div class="ws-pane" id="pane-site">
         <div class="card">
             <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
-                <h5 class="card-title mb-0 font-size-15">网址管理</h5>
+                <h5 class="card-title mb-0 font-size-15">网站管理</h5>
                 <span class="badge badge-soft-secondary" id="stNginxState">检测中</span>
-                <ul class="nav nav-pills ms-auto mb-0" id="stSubNav">
-                    <li class="nav-item"><button type="button" class="nav-link active" data-stsub="php" onclick="stSwitch('php')">PHP项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="java" onclick="stSwitch('java')">Java项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="node" onclick="stSwitch('node')">Node项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="go" onclick="stSwitch('go')">Go项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="python" onclick="stSwitch('python')">Python项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="net" onclick="stSwitch('net')">Net项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="proxy" onclick="stSwitch('proxy')">反向代理</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="html" onclick="stSwitch('html')">HTML项目</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="other" onclick="stSwitch('other')">其他项目</button></li>
-                </ul>
-                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="stRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="stRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
             </div>
+            <ul class="nav ws-tabs" id="stSubNav">
+                <li class="nav-item"><button type="button" class="nav-link active" data-stsub="overview" onclick="stSwitch('overview')">总览</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="php" onclick="stSwitch('php')">PHP项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="java" onclick="stSwitch('java')">Java项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="node" onclick="stSwitch('node')">Node项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="go" onclick="stSwitch('go')">Go项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="python" onclick="stSwitch('python')">Python项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="net" onclick="stSwitch('net')">Net项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="proxy" onclick="stSwitch('proxy')">反向代理</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="html" onclick="stSwitch('html')">HTML项目</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-stsub="other" onclick="stSwitch('other')">其他项目</button></li>
+            </ul>
         </div>
         <!-- 环境缺失提示（按当前项目类型动态渲染，支持一键自动安装） -->
         <div id="stMissing" class="card d-none">
@@ -25,6 +26,59 @@
                 <h5 class="mt-3" id="stMissingTitle">环境未安装</h5>
                 <p class="mb-3 font-size-13">该服务器缺少运行此类项目所需的环境，点击下方按钮选择版本安装（提供最新稳定 / 开发版本）</p>
                 <div class="d-flex justify-content-center gap-2 flex-wrap" id="stMissingBtns"></div>
+            </div>
+        </div>
+        <!-- 总览：环境状态 + 站点统计 + 全部站点列表 -->
+        <div id="stOverview" class="d-none">
+            <div class="card">
+                <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                    <h6 class="mb-0 font-size-14"><i class="mdi mdi-cube-outline text-primary me-1"></i>运行环境</h6>
+                    <span class="font-size-12 text-muted">点击可安装 / 切换版本</span>
+                    <button type="button" class="btn btn-sm btn-soft-primary waves-effect ms-auto" onclick="stNgOpen()"><i class="mdi mdi-cog me-1"></i>管理 Nginx</button>
+                    <div class="d-flex gap-2 flex-wrap" id="stOvEnvs"></div>
+                </div>
+            </div>
+            <div class="row g-3 mb-3">
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card mb-0"><div class="card-body py-3 d-flex align-items-center gap-3">
+                        <i class="mdi mdi-web display-6 text-primary"></i>
+                        <div><div class="text-muted font-size-12">站点总数</div><h4 class="mb-0" id="stOvTotal">0</h4></div>
+                    </div></div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card mb-0"><div class="card-body py-3 d-flex align-items-center gap-3">
+                        <i class="mdi mdi-play-circle-outline display-6 text-success"></i>
+                        <div><div class="text-muted font-size-12">运行中</div><h4 class="mb-0" id="stOvRunning">0</h4></div>
+                    </div></div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card mb-0"><div class="card-body py-3 d-flex align-items-center gap-3">
+                        <i class="mdi mdi-stop-circle-outline display-6 text-secondary"></i>
+                        <div><div class="text-muted font-size-12">已停止</div><h4 class="mb-0" id="stOvStopped">0</h4></div>
+                    </div></div>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card mb-0"><div class="card-body py-3 d-flex align-items-center gap-3">
+                        <i class="mdi mdi-alert-circle-outline display-6 text-warning"></i>
+                        <div><div class="text-muted font-size-12">配置缺失</div><h4 class="mb-0" id="stOvMissing">0</h4></div>
+                    </div></div>
+                </div>
+            </div>
+            <div class="card ws-filelist-card">
+                <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                    <b class="font-size-14">全部站点</b>
+                    <span class="badge badge-soft-info" id="stOvCount"></span>
+                    <input type="text" class="form-control form-control-sm ms-auto" id="stOvSearch" style="width:220px" placeholder="搜索名称 / 域名 / 备注" oninput="stRenderOverview()">
+                    <button class="btn btn-sm btn-light waves-effect" onclick="stLoadOverview()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                </div>
+                <div class="card-body">
+                    <div class="ws-filelist">
+                        <table class="table table-sm table-hover align-middle mb-0" id="tblOvSites">
+                            <thead></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </div>
         <div id="stWrap" class="d-none">

@@ -22,19 +22,17 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="flex-shrink-0">
-                            <ul class="nav justify-content-end nav-tabs-custom rounded card-header-tabs" id="ovChartTabs" role="tablist">
-                                <li class="nav-item">
-                                    <a class="nav-link active" href="javascript: void(0);" id="tabNet" onclick="ovChartTab('net')">流量</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link" href="javascript: void(0);" id="tabIo" onclick="ovChartTab('io')">磁盘</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link" href="javascript: void(0);" id="tabLoad" onclick="ovChartTab('load')">负载</a>
-                                </li>
-                            </ul>
-                        </div>
+                        <ul class="nav ws-tabs-header flex-shrink-0" id="ovChartTabs" role="tablist">
+                            <li class="nav-item">
+                                <a class="nav-link active" href="javascript: void(0);" id="tabNet" onclick="ovChartTab('net')">流量</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="javascript: void(0);" id="tabIo" onclick="ovChartTab('io')">磁盘</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="javascript: void(0);" id="tabLoad" onclick="ovChartTab('load')">负载</a>
+                            </li>
+                        </ul>
                     </div>
                     <div class="card-body ws-chart-box">
                         <div class="row g-2 mb-2 flex-shrink-0" id="ovChips"></div>

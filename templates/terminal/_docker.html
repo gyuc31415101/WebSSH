@@ -4,18 +4,18 @@
             <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
                 <h5 class="card-title mb-0 font-size-15">Docker 管理</h5>
                 <span class="badge badge-soft-secondary" id="dkState">检测中</span>
-                <ul class="nav nav-pills ms-auto mb-0" id="dkSubNav">
-                    <li class="nav-item"><button type="button" class="nav-link active" data-dksub="overview" onclick="dkSwitch('overview')">总览</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="containers" onclick="dkSwitch('containers')">容器</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="images" onclick="dkSwitch('images')">镜像</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="compose" onclick="dkSwitch('compose')">编排</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="networks" onclick="dkSwitch('networks')">网络</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="volumes" onclick="dkSwitch('volumes')">存储卷</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="registries" onclick="dkSwitch('registries')">仓库</button></li>
-                    <li class="nav-item"><button type="button" class="nav-link" data-dksub="settings" onclick="dkSwitch('settings')">设置</button></li>
-                </ul>
-                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="dkRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="dkRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
             </div>
+            <ul class="nav ws-tabs" id="dkSubNav">
+                <li class="nav-item"><button type="button" class="nav-link active" data-dksub="overview" onclick="dkSwitch('overview')">总览</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="containers" onclick="dkSwitch('containers')">容器</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="images" onclick="dkSwitch('images')">镜像</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="compose" onclick="dkSwitch('compose')">编排</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="networks" onclick="dkSwitch('networks')">网络</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="volumes" onclick="dkSwitch('volumes')">存储卷</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="registries" onclick="dkSwitch('registries')">仓库</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-dksub="settings" onclick="dkSwitch('settings')">设置</button></li>
+            </ul>
         </div>
         <div id="dkMissing" class="card d-none">
             <div class="card-body text-center py-5 text-muted">

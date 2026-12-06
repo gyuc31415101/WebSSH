@@ -1591,10 +1591,10 @@ def api_dk_service(sid):
     return jsonify({'ok': True})
 
 
-# ---------------- 网址管理 ----------------
+# ---------------- 网站管理 ----------------
 
 def _st(fn):
-    """网址管理 API 统一异常转 JSON"""
+    """网站管理 API 统一异常转 JSON"""
     from functools import wraps
 
     @wraps(fn)
@@ -1641,6 +1641,98 @@ def api_sites_env_install(sid):
     return jsonify({'ok': True, 'msg': f"{site_manager.ENVS[env]['label']} 安装完成",
                     'version': r['version'], 'envs': r['envs'],
                     'nginx_running': r['nginx_running']})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx')
+@login_required
+@_st
+def api_sites_nginx(sid):
+    return jsonify({'ok': True, **site_manager.nginx_info(sid)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_service(sid):
+    action = (request.get_json(silent=True) or {}).get('action', '')
+    _audit('Nginx 服务操作', sid, action)
+    return jsonify({'ok': True, **site_manager.nginx_service(sid, action)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/conf', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_conf(sid):
+    content = (request.get_json(silent=True) or {}).get('content', '')
+    _audit('修改 Nginx 主配置', sid, '')
+    return jsonify({'ok': True, 'msg': '配置已保存并重载', **site_manager.nginx_conf_save(sid, content)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/scan')
+@login_required
+@_st
+def api_sites_nginx_scan(sid):
+    return jsonify({'ok': True, **site_manager.nginx_scan(sid)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/takeover', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_takeover(sid):
+    d = request.get_json(silent=True) or {}
+    path = (d.get('path') or '').strip()
+    _audit('接管 Nginx 配置', sid, path)
+    return jsonify({'ok': True, **site_manager.nginx_takeover(sid, path, (d.get('bin') or '').strip())})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/release', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_release(sid):
+    _audit('取消接管 Nginx', sid, '')
+    return jsonify({'ok': True, 'msg': '已取消接管，恢复默认配置路径', **site_manager.nginx_release(sid)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/uninstall', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_uninstall(sid):
+    d = request.get_json(silent=True) or {}
+    purge = bool(d.get('purge'))
+    _audit('卸载 Nginx', sid, '连配置与日志删除' if purge else '保留配置')
+    return jsonify({'ok': True, 'msg': 'Nginx 已卸载', **site_manager.nginx_uninstall(sid, purge)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/backups')
+@login_required
+@_st
+def api_sites_nginx_backups(sid):
+    return jsonify({'ok': True, **site_manager.nginx_backups(sid)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/restore', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_restore(sid):
+    name = (request.get_json(silent=True) or {}).get('name', '')
+    _audit('还原 Nginx 配置', sid, name)
+    return jsonify({'ok': True, 'msg': '备份已还原并重载', **site_manager.nginx_restore(sid, name)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/perf', methods=['POST'])
+@login_required
+@_st
+def api_sites_nginx_perf(sid):
+    d = request.get_json(silent=True) or {}
+    _audit('Nginx 性能调整', sid, '')
+    return jsonify({'ok': True, 'msg': '性能参数已保存并重载', **site_manager.nginx_perf_save(sid, d)})
+
+
+@app.route('/api/servers/<int:sid>/sites/nginx/logs')
+@login_required
+@_st
+def api_sites_nginx_logs(sid):
+    return jsonify({'ok': True, **site_manager.nginx_error_log(sid, request.args.get('lines', '200'))})
 
 
 @app.route('/api/servers/<int:sid>/sites')

@@ -1,4 +1,4 @@
-<!-- 网址管理 · 添加/编辑站点（字段按项目类型动态显隐） -->
+<!-- 网站管理 · 添加/编辑站点（字段按项目类型动态显隐） -->
 <div class="modal fade" id="stEditModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
@@ -69,7 +69,7 @@
     </div>
 </div>
 
-<!-- 网址管理 · 环境版本安装/切换（稳定/开发各 10 个大版本 + 已装版本 + 软件源默认版） -->
+<!-- 网站管理 · 环境版本安装/切换（稳定/开发各 10 个大版本 + 已装版本 + 软件源默认版） -->
 <div class="modal fade" id="stVerModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -92,7 +92,92 @@
     </div>
 </div>
 
-<!-- 网址管理 · 站点日志 -->
+<!-- 网站管理 · Nginx 管理（服务/配置文件/版本切换/性能调整/错误日志） -->
+<div class="modal fade" id="stNgModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Nginx 管理</h5>
+                <span class="badge badge-soft-secondary ms-2" id="stNgVer"></span>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <ul class="nav ws-tabs" id="stNgNav">
+                    <li class="nav-item"><button type="button" class="nav-link active" data-ngtab="service" onclick="stNgTab('service')">服务</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-ngtab="conf" onclick="stNgTab('conf')">配置文件</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-ngtab="version" onclick="stNgTab('version')">版本切换</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-ngtab="perf" onclick="stNgTab('perf')">性能调整</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-ngtab="logs" onclick="stNgTab('logs')">错误日志</button></li>
+                </ul>
+                <div class="p-3" style="min-width:0;min-height:480px">
+                        <div id="stNgTab-service">
+                            <div class="d-flex align-items-center gap-2 mb-3 font-size-13">当前状态：<span class="badge badge-soft-secondary" id="stNgState">加载中</span></div>
+                            <div class="d-flex gap-2 flex-wrap mb-4" id="stNgSvcBtns"></div>
+                            <div class="d-flex align-items-center gap-2 border-top pt-3">
+                                <span class="font-size-13">进程守护：</span>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="stNgGuardian" onchange="stNgGuardianSet(this.checked)">
+                                </div>
+                                <span class="font-size-12 text-muted">开启后 Nginx 意外退出时由 systemd 自动拉起</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 border-top pt-3 mt-3 d-none" id="stNgUninstallRow">
+                                <button type="button" class="btn btn-sm btn-soft-danger waves-effect" id="stNgUninstallBtn" onclick="stNgUninstall()">卸载</button>
+                                <div class="form-check mb-0" id="stNgUninstallPurgeWrap">
+                                    <input class="form-check-input" type="checkbox" id="stNgUninstallPurge">
+                                    <label class="form-check-label font-size-12 text-muted" for="stNgUninstallPurge">连配置与日志一起删除（/etc/nginx 含站点配置与备份、/var/log/nginx）</label>
+                                </div>
+                                <span class="font-size-12 text-muted d-none" id="stNgUninstallHint">仅支持卸载发行版包 / WebSSH 源码安装的 Nginx，当前为自定义安装，请手动卸载</span>
+                            </div>
+                        </div>
+                        <div id="stNgTab-conf" class="d-none">
+                            <div class="border rounded p-2 mb-3">
+                                <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+                                    <b class="font-size-13">配置接管</b>
+                                    <span class="badge badge-soft-success d-none" id="stNgTakeBadge">已接管</span>
+                                    <span class="font-size-12 text-muted">手工填写或扫描服务器上的 Nginx 主配置，接管后路径将保存，无需再次查找</span>
+                                    <button type="button" class="btn btn-sm btn-soft-secondary waves-effect ms-auto py-0 d-none" id="stNgReleaseBtn" onclick="stNgRelease()">取消接管</button>
+                                </div>
+                                <div class="d-flex gap-2 flex-wrap">
+                                    <input type="text" class="form-control form-control-sm ws-mono" id="stNgTakePath" style="max-width:420px" placeholder="如 /usr/local/nginx/conf/nginx.conf">
+                                    <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="stNgTakeBtn" onclick="stNgTakeover()">接管</button>
+                                    <button type="button" class="btn btn-sm btn-soft-info waves-effect" id="stNgScanBtn" onclick="stNgScan()">扫描配置</button>
+                                </div>
+                                <div id="stNgScanList" class="mt-2"></div>
+                            </div>
+                            <div class="font-size-12 text-muted mb-2">主配置 <span class="ws-mono" id="stNgConfPath"></span> · 保存自动 nginx -t 校验并重载，校验失败自动还原</div>
+                            <textarea class="form-control ws-mono font-size-12" id="stNgConf" rows="20" spellcheck="false"></textarea>
+                            <div class="d-flex gap-2 mt-2">
+                                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="stNgConfSave" onclick="stNgConfSave()">保存</button>
+                                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="stNgBackups()">历史文件</button>
+                            </div>
+                            <div id="stNgBackupList" class="mt-2"></div>
+                        </div>
+                        <div id="stNgTab-version" class="d-none">
+                            <div class="alert alert-info py-2 font-size-12">如您手动修改过 Nginx 配置文件，请先手动备份后再切换版本；指定版本为源码编译安装，耗时较长。</div>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <label class="form-label mb-0" for="stNgVerSel">选择版本</label>
+                                <select class="form-select form-select-sm" id="stNgVerSel" style="width:280px"></select>
+                                <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="stNgVerBtn" onclick="stNgVerSwitch()">切换</button>
+                            </div>
+                        </div>
+                        <div id="stNgTab-perf" class="d-none">
+                            <div id="stNgPerfForm"></div>
+                            <button type="button" class="btn btn-sm btn-primary waves-effect waves-light mt-2" id="stNgPerfSave" onclick="stNgPerfSave()">保存</button>
+                        </div>
+                        <div id="stNgTab-logs" class="d-none">
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <span class="ws-mono font-size-11 text-muted" id="stNgLogPath"></span>
+                                <button type="button" class="btn btn-sm btn-light waves-effect ms-auto" onclick="stNgLogs()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                            </div>
+                            <pre class="ws-logview" id="stNgLogView" style="max-height:460px"></pre>
+                        </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 网站管理 · 站点日志 -->
 <div class="modal fade" id="stLogModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
@@ -112,7 +197,7 @@
     </div>
 </div>
 
-<!-- 网址管理 · 生效配置查看 -->
+<!-- 网站管理 · 生效配置查看 -->
 <div class="modal fade" id="stConfModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">

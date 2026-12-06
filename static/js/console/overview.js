@@ -10,8 +10,69 @@ let ovTimer = null, ovPrevNets = null, ovPrevT = 0, ovHist = [], OV = null;
 let ovErrShown = false;
 let ovChartMode = 'net';
 let ovRangeMode = 'live', OV_HIST = [], lastHistFetch = 0;
-function startOverview() { loadOverview(); ovTimer = setInterval(loadOverview, 5000); }
+function startOverview() {
+  if (!OV && !ovErrShown) ovShowLoading();
+  loadOverview(); ovTimer = setInterval(loadOverview, 5000);
+}
 function stopOverview() { if (ovTimer) { clearInterval(ovTimer); ovTimer = null; } }
+
+/* --- 首次进入骨架屏：stats 首次采样返回前占位，避免页面空白 --- */
+let ovLoading = false, ovSshLoading = false;
+function ovShowLoading() {
+  ovLoading = ovSshLoading = true;
+  const skel = w => `<span class="ws-skel" style="width:${w}"></span>`;
+  document.getElementById('ovRings').innerHTML = Array.from({length: 6}, () => `
+    <div class="card"><div class="card-body ws-ring">
+      <div class="flex-grow-1 overflow-hidden">
+        <div class="ws-k">${skel('56px')}</div>
+        <div class="ws-v">${skel('72px')}</div>
+        <div class="ws-sub">${skel('90%')}</div>
+      </div>
+      <div class="ws-rg"><span class="ws-skel" style="width:74px;height:74px;border-radius:50%"></span></div>
+    </div></div>`).join('');
+  document.getElementById('ovChips').innerHTML = Array.from({length: 4}, () =>
+    `<div class="col-6 col-xl-3"><div class="border rounded px-2 py-1">${skel('100%')}</div></div>`).join('');
+  ovChartPlaceholder('数据加载中…');
+  document.getElementById('ovSshList').innerHTML = Array.from({length: 8}, () =>
+    `<div class="ws-ssh-row">${skel('96px')}${skel('40px')}<span class="ws-skel flex-grow-1"></span></div>`).join('');
+  ['ovCores', 'ovDisks', 'ovSysinfo'].forEach(id => {
+    document.getElementById(id).innerHTML = Array.from({length: 5}, () =>
+      `<div class="mb-2">${skel('100%')}</div>`).join('');
+  });
+  document.querySelector('#ovTopCpu tbody').innerHTML = WS_SKELETON(6, 5);
+  document.querySelector('#ovTopMem tbody').innerHTML = WS_SKELETON(6, 5);
+}
+// 图表区占位文字（加载中 / 失败），尺寸处理与 drawOvChart 一致
+function ovChartPlaceholder(text) {
+  const cv = document.getElementById('ovChart');
+  if (!cv || !cv.clientWidth) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = Math.max(110, cv.clientHeight || 150);
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = themeColor('--bs-secondary-color', '#74788D');
+  ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(text, w / 2, h / 2);
+  ctx.textAlign = 'start';
+}
+// 首次采样失败时清除骨架屏，避免占位符永久闪烁
+function ovClearLoading() {
+  if (!ovLoading) return;
+  ovLoading = false;
+  if (ovSshLoading) {
+    ovSshLoading = false;
+    document.getElementById('ovSshList').innerHTML = '<div class="text-muted p-3 font-size-13">暂无数据</div>';
+  }
+  document.getElementById('ovChips').innerHTML = '';
+  ['ovCores', 'ovDisks', 'ovSysinfo'].forEach(id => {
+    document.getElementById(id).innerHTML = '<div class="text-muted font-size-13">暂无数据</div>';
+  });
+  const emptyRow = '<tr><td colspan="6" class="text-center text-muted py-3">暂无数据</td></tr>';
+  document.querySelector('#ovTopCpu tbody').innerHTML = emptyRow;
+  document.querySelector('#ovTopMem tbody').innerHTML = emptyRow;
+  ovChartPlaceholder('暂无数据');
+}
 
 /* --- 历史范围切换（实时 / 1h / 24h / 7d） --- */
 async function ovRangeChange() {
@@ -64,6 +125,7 @@ async function loadOverview() {
   if (!document.getElementById('pane-overview').classList.contains('active')) return;
   if (!r.ok) { renderOvError(r.msg || '状态采集失败'); return; }
   ovErrShown = false;
+  ovLoading = false;
   OV = r.stats;
   const now = Date.now();
   const rates = {};
@@ -93,6 +155,7 @@ async function loadOverview() {
 function renderOvError(msg) {
   if (ovErrShown) return;
   ovErrShown = true;
+  ovClearLoading();
   document.getElementById('ovRings').innerHTML = `<div class="card" style="grid-column:1/-1"><div class="card-body">
     <div class="d-flex align-items-center gap-3 flex-wrap">
       <i class="mdi mdi-lan-disconnect text-danger font-size-24"></i>
@@ -103,7 +166,7 @@ function renderOvError(msg) {
       <button class="btn btn-sm btn-soft-primary waves-effect flex-shrink-0" onclick="ovRetry()"><i class="mdi mdi-refresh me-1"></i>重试</button>
     </div></div></div>`;
 }
-function ovRetry() { ovErrShown = false; loadOverview(); }
+function ovRetry() { ovErrShown = false; ovShowLoading(); loadOverview(); }
 function ovRingSvg(pct, color) {
   const c = 2 * Math.PI * 35;
   const v = Math.max(0, Math.min(100, pct || 0));
@@ -331,7 +394,15 @@ async function loadOvSsh() {
     fetch(`/api/servers/${SID}/sshlog?lines=150`).then(x => x.json()).catch(() => ({ok: false})),
     fetch(`/api/servers/${SID}/bans`).then(x => x.json()).catch(() => ({ok: false, bans: []})),
   ]);
-  if (!r.ok || !document.getElementById('pane-overview').classList.contains('active')) return;
+  if (!document.getElementById('pane-overview').classList.contains('active')) return;
+  if (!r.ok) {
+    if (ovSshLoading) {
+      ovSshLoading = false;
+      document.getElementById('ovSshList').innerHTML = '<div class="text-muted p-3 font-size-13">SSH 日志获取失败</div>';
+    }
+    return;
+  }
+  ovSshLoading = false;
   const L = r.log;
   const banned = new Set((br.bans || []).map(b => b.ip));
   const events = L.events.filter(e => !banned.has(e.ip));

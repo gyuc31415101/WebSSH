@@ -100,7 +100,7 @@
 <li>
     <a href="javascript: void(0);" class="ws-tab" data-tab="site">
         <i class="mdi mdi-web"></i>
-        <span>网址管理</span>
+        <span>网站管理</span>
     </a>
 </li>
 {% endblock %}
@@ -158,12 +158,12 @@ window.WS_SID = {{ server.id }};
 window.WS_ADDR = '{{ server.username }}@{{ server.host }}:{{ server.port }}';
 </script>
 <!-- 控制台逻辑按模块拆分于 static/js/console/，core 提供共享工具须最先加载 -->
-<script src="{{ url_for('static', filename='js/console/core.js') }}?v=20261205s"></script>
-<script src="{{ url_for('static', filename='js/console/term.js') }}?v=20261205s"></script>
-<script src="{{ url_for('static', filename='js/console/files.js') }}?v=20261205s"></script>
-<script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261206b"></script>
-<script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261206c"></script>
-<script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261205z"></script>
-<script src="{{ url_for('static', filename='js/console/docker.js') }}?v=20261205w"></script>
-<script src="{{ url_for('static', filename='js/console/site.js') }}?v=20261205a"></script>
+<script src="{{ url_for('static', filename='js/console/core.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/term.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/files.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/docker.js') }}?v=20261206m"></script>
+<script src="{{ url_for('static', filename='js/console/site.js') }}?v=20261206m"></script>
 {% endblock %}

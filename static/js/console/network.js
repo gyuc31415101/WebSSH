@@ -122,8 +122,10 @@ async function fwInstall() {
   const btn = document.getElementById('fwInstallBtn');
   btn.disabled = true;
   btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>安装中...';
+  wsLoadingShow('正在安装并启用防火墙', '可能需要几分钟，请勿关闭或刷新页面');
   const r = await fetch(`/api/servers/${SID}/firewall/install`, {method: 'POST'})
     .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  wsLoadingHide();
   btn.disabled = false;
   btn.innerHTML = '<i class="mdi mdi-download me-1"></i>自动安装防火墙';
   toast(r.ok ? '防火墙已安装并启用' : ('安装失败: ' + (r.msg || '')), r.ok);

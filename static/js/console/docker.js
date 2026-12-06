@@ -276,8 +276,10 @@ async function dkInstall() {
   btn.disabled = true;
   btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>安装中，请稍候...';
   toast('开始安装 Docker，可能需要数分钟...');
+  wsLoadingShow('正在安装 Docker', '官方脚本 + 镜像加速，可能需要数分钟，请勿关闭或刷新页面');
   const r = await fetch(`/api/servers/${SID}/docker/install`, {method: 'POST'})
     .then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+  wsLoadingHide();
   btn.disabled = false;
   btn.innerHTML = '<i class="mdi mdi-download me-1"></i>自动安装 Docker';
   toast(r.ok ? 'Docker 安装完成' : ('安装失败: ' + (r.msg || '')), r.ok);
