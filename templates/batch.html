@@ -8,7 +8,7 @@
 <li>
     <a href="{{ url_for('index') }}">
         <i class="mdi mdi-server-network"></i>
-        <span>服务器列表</span>
+        <span>主机列表</span>
     </a>
 </li>
 <li class="mm-active">
@@ -56,7 +56,7 @@
     <div class="col-xl-4">
         <div class="card">
             <div class="card-header d-flex align-items-center">
-                <h5 class="card-title mb-0 font-size-15">选择服务器</h5>
+                <h5 class="card-title mb-0 font-size-15">选择主机</h5>
                 <div class="ms-auto d-flex gap-1">
                     <button type="button" class="btn btn-sm btn-light waves-effect" onclick="batchPick(true)">全选</button>
                     <button type="button" class="btn btn-sm btn-light waves-effect" onclick="batchPick(false)">清空</button>
@@ -81,7 +81,7 @@
                     {% endfor %}
                 </div>
                 {% else %}
-                <p class="text-muted font-size-13 mb-0">暂无服务器，请先到服务器列表添加</p>
+                <p class="text-muted font-size-13 mb-0">暂无主机，请先到主机列表添加</p>
                 {% endfor %}
             </div>
         </div>
@@ -101,7 +101,7 @@
             </div>
             <div class="card-body">
                 <textarea class="form-control ws-mono" id="batchCmd" rows="5" spellcheck="false"
-                          placeholder="在所选服务器上并发执行的 Shell 命令，如：df -h && uptime"></textarea>
+                          placeholder="在所选主机上并发执行的 Shell 命令，如：df -h && uptime"></textarea>
                 <div class="form-text">命令通过 SSH 并发执行（最多 8 路），请避免 shutdown、reboot 等危险操作；整批操作会记入审计。</div>
             </div>
         </div>
@@ -131,9 +131,9 @@ function batchPickGroup(g) {
 async function batchRun() {
     const ids = [...document.querySelectorAll('.batch-sid:checked')].map(c => +c.value);
     const cmd = document.getElementById('batchCmd').value.trim();
-    if (!ids.length) { toast('请至少选择一台服务器', false); return; }
+    if (!ids.length) { toast('请至少选择一台主机', false); return; }
     if (!cmd) { toast('请填写要执行的命令', false); return; }
-    if (!confirm(`在 ${ids.length} 台服务器上执行命令？\n\n${cmd.slice(0, 200)}`)) return;
+    if (!confirm(`在 ${ids.length} 台主机上执行命令？\n\n${cmd.slice(0, 200)}`)) return;
     const btn = document.getElementById('batchRunBtn');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>执行中...';

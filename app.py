@@ -491,7 +491,7 @@ def api_add_server():
                               auth_type=auth_type, private_key=d.get('private_key', ''),
                               key_passphrase=d.get('key_passphrase', ''),
                               group_name=d.get('group_name', ''))
-    _audit('添加服务器', d['name'], f"{d['host']}:{d['port']} auth={auth_type}")
+    _audit('添加主机', d['name'], f"{d['host']}:{d['port']} auth={auth_type}")
     threading.Thread(target=_collect_stats, args=(sid,), daemon=True).start()
     return jsonify({'ok': True, 'id': sid})
 
@@ -534,13 +534,13 @@ def api_test_params():
 def api_update_server(sid):
     d = request.get_json(silent=True) or {}
     if not database.get_server(sid):
-        return jsonify({'ok': False, 'msg': '服务器不存在'}), 404
+        return jsonify({'ok': False, 'msg': '主机不存在'}), 404
     database.update_server(sid, d.get('name'), d.get('host'), d.get('port', 22),
                            d.get('username'), d.get('password', ''), d.get('remark', ''),
                            auth_type=d.get('auth_type'), private_key=d.get('private_key'),
                            key_passphrase=d.get('key_passphrase'), group_name=d.get('group_name'))
     pool.drop(sid)  # 信息变更，丢弃旧连接
-    _audit('编辑服务器', sid, d.get('name', ''))
+    _audit('编辑主机', sid, d.get('name', ''))
     return jsonify({'ok': True})
 
 
@@ -549,7 +549,7 @@ def api_update_server(sid):
 def api_delete_server(sid):
     pool.drop(sid)
     database.delete_server(sid)
-    _audit('删除服务器', sid)
+    _audit('删除主机', sid)
     return jsonify({'ok': True})
 
 
@@ -576,7 +576,7 @@ def api_import_servers():
     except (ValueError, UnicodeDecodeError):
         return jsonify({'ok': False, 'msg': 'JSON 解析失败'}), 400
     if not isinstance(data, list):
-        return jsonify({'ok': False, 'msg': '格式错误：需为服务器数组'}), 400
+        return jsonify({'ok': False, 'msg': '格式错误：需为主机数组'}), 400
     n = 0
     for it in data:
         if not isinstance(it, dict) or not it.get('name') or not it.get('host'):
@@ -943,7 +943,7 @@ def api_stats(sid):
         return jsonify({'ok': True, 'stats': stats})
     except Exception as e:
         pool.drop(sid)
-        msg = ('服务器域名无法解析，请检查域名 DNS 或改用 IP 地址'
+        msg = ('主机域名无法解析，请检查域名 DNS 或改用 IP 地址'
                if isinstance(e, socket.gaierror) else str(e))
         return jsonify({'ok': False, 'msg': msg})
 
@@ -2099,7 +2099,7 @@ def api_batch_exec():
     cmd = (d.get('cmd') or '').strip()
     timeout = min(120, max(5, int(d.get('timeout', 30) or 30)))
     if not ids or not cmd:
-        return jsonify({'ok': False, 'msg': '请选择服务器并填写命令'}), 400
+        return jsonify({'ok': False, 'msg': '请选择主机并填写命令'}), 400
     _audit('批量执行', ','.join(map(str, ids)), cmd[:200])
 
     def run(sid):

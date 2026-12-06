@@ -118,7 +118,7 @@ function stQuickBtns() {
 async function stQuick(action) {
   if (!stEnv || !stEnv.envs.nginx.installed) return;
   if (stVerBusy) { toast('已有安装 / 卸载任务正在进行，请等待完成', false); return; }
-  if (action === 'stop' && !confirm('停止 Nginx？该服务器所有站点将无法访问。')) return;
+  if (action === 'stop' && !confirm('停止 Nginx？该主机所有站点将无法访问。')) return;
   if (action === 'restart' && !confirm('重启 Nginx？连接将短暂中断。')) return;
   const label = {start: '启动', stop: '停止', restart: '重启'}[action];
   ['stQStop', 'stQStart', 'stQRestart'].forEach(id => document.getElementById(id).disabled = true);
@@ -276,7 +276,7 @@ async function stVerSubmit() {
   const act = info.installed ? '切换' : '安装';
   const tip = version
     ? `${act} ${info.label} ${version}？指定版本从官方源下载${['nginx', 'php', 'python'].includes(env) ? '并源码编译，可能需要 10 分钟以上' : '，可能需要几分钟'}，期间可切换左侧菜单使用其他功能。`
-    : `在服务器上自动安装 ${info.label}？将使用系统包管理器安装，可能需要几分钟。`;
+    : `在主机上自动安装 ${info.label}？将使用系统包管理器安装，可能需要几分钟。`;
   if (!confirm(tip)) return;
   stVerBusy = true;
   stTaskCloseModals();
@@ -471,7 +471,7 @@ function stNgSyncRunning(running) {
 }
 
 async function stNgSvc(action) {
-  if (action === 'stop' && !confirm('停止 Nginx？该服务器所有站点将无法访问。')) return;
+  if (action === 'stop' && !confirm('停止 Nginx？该主机所有站点将无法访问。')) return;
   if (action === 'restart' && !confirm('重启 Nginx？连接将短暂中断。')) return;
   toast(`正在执行 ${action}...`);
   const r = await apiPost('sites/nginx', {action});
@@ -488,7 +488,7 @@ async function stNgUninstall() {
   const purge = document.getElementById('stNgUninstallPurge').checked;
   const msg = purge
     ? '卸载 Nginx 并删除 /etc/nginx（含全部站点配置与备份）、/var/log/nginx？不可恢复！'
-    : '卸载 Nginx？该服务器所有站点将无法访问（默认保留配置文件）。';
+    : '卸载 Nginx？该主机所有站点将无法访问（默认保留配置文件）。';
   if (!confirm(msg)) return;
   stVerBusy = true;
   stTaskCloseModals();
@@ -538,7 +538,7 @@ async function stNgScan() {
   btn.disabled = true;
   btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>扫描中...';
   const box = document.getElementById('stNgScanList');
-  box.innerHTML = '<div class="text-muted font-size-12">正在扫描服务器上的 Nginx 配置...</div>';
+  box.innerHTML = '<div class="text-muted font-size-12">正在扫描主机上的 Nginx 配置...</div>';
   const r = await stGet('nginx/scan');
   btn.disabled = false; btn.innerHTML = old;
   if (!r.ok) {

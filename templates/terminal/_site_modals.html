@@ -25,7 +25,7 @@
                         <label class="form-label" for="stFRoot"><span id="stRootLabel">根目录</span> <span class="text-danger">*</span></label>
                         <div class="input-group">
                             <input type="text" class="form-control ws-mono" id="stFRoot" placeholder="/">
-                            <button class="btn btn-light waves-effect" type="button" onclick="stRootPickOpen()" title="浏览服务器目录选择"><i class="mdi mdi-folder-open-outline"></i></button>
+                            <button class="btn btn-light waves-effect" type="button" onclick="stRootPickOpen()" title="浏览主机目录选择"><i class="mdi mdi-folder-open-outline"></i></button>
                         </div>
                     </div>
                     <div class="col-md-4 mb-3 st-f" id="stGPort">
@@ -85,7 +85,7 @@
                 <div class="mb-3 font-size-13" id="stVerCurrent"></div>
                 <label class="form-label" for="stVerSelect">选择版本</label>
                 <select class="form-select" id="stVerSelect"></select>
-                <div class="form-text">生产环境建议选稳定版本；指定版本从官方源下载，需目标服务器可访问外网，Nginx/PHP/Python 为源码编译安装耗时较长。多版本可并存，随时可切换。</div>
+                <div class="form-text">生产环境建议选稳定版本；指定版本从官方源下载，需目标主机可访问外网，Nginx/PHP/Python 为源码编译安装耗时较长。多版本可并存，随时可切换。</div>
                 <div class="text-danger font-size-12 mt-2 d-none" id="stVerMsg"></div>
                 <!-- 卸载行：仅发行版包 / WebSSH 安装形态可卸载；Python 为运行环境禁止卸载 -->
                 <div class="border-top pt-2 mt-3 d-none" id="stVerUninstallRow">
@@ -146,7 +146,7 @@
                                 <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
                                     <b class="font-size-13">配置接管</b>
                                     <span class="badge badge-soft-success d-none" id="stNgTakeBadge">已接管</span>
-                                    <span class="font-size-12 text-muted">手工填写、扫描或选择服务器上的 Nginx 主配置，接管后路径将保存，无需再次查找</span>
+                                    <span class="font-size-12 text-muted">手工填写、扫描或选择主机上的 Nginx 主配置，接管后路径将保存，无需再次查找</span>
                                     <button type="button" class="btn btn-sm btn-soft-secondary waves-effect ms-auto py-0 d-none" id="stNgReleaseBtn" onclick="stNgRelease()">取消接管</button>
                                 </div>
                                 <div class="d-flex gap-2 flex-wrap">

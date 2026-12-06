@@ -8,7 +8,7 @@
 <li>
     <a href="{{ url_for('index') }}">
         <i class="mdi mdi-server-network"></i>
-        <span>服务器列表</span>
+        <span>主机列表</span>
     </a>
 </li>
 <li>
@@ -103,7 +103,7 @@
                         <div class="mb-3">
                             <label class="form-label" for="cfgStatsDays">监控历史保留天数</label>
                             <input type="number" class="form-control" id="cfgStatsDays" min="1" max="365">
-                            <div class="form-text">服务器监控采样数据保留天数，默认 7，范围 1~365，每日自动清理</div>
+                            <div class="form-text">主机监控采样数据保留天数，默认 7，范围 1~365，每日自动清理</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="cfgSessionHours">登录会话有效期（小时）</label>
@@ -237,7 +237,7 @@ async function verAdd(env) {
 }
 
 async function verRemove(env, channel, version) {
-    if (!confirm(`从${channel === 'stable' ? '稳定' : '开发'}版本列表移除 ${version}？不影响服务器上已安装的版本。`)) return;
+    if (!confirm(`从${channel === 'stable' ? '稳定' : '开发'}版本列表移除 ${version}？不影响主机上已安装的版本。`)) return;
     const r = await postJson('/api/versions/remove', {env, channel, version});
     toast(r.msg || (r.ok ? '已移除' : '移除失败'), r.ok);
     if (r.ok) verLoad();

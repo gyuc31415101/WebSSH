@@ -8,7 +8,7 @@
 <li>
     <a href="{{ url_for('index') }}">
         <i class="mdi mdi-server-network"></i>
-        <span>服务器列表</span>
+        <span>主机列表</span>
     </a>
 </li>
 <li>
@@ -129,7 +129,7 @@ async function doBackup() {
 }
 
 async function doRestore(btn, name) {
-    if (!confirm('确定用备份「' + name + '」覆盖当前数据库？\n账户、服务器凭据等将一并恢复为该备份时的状态。\n系统会先自动留存一份恢复前备份。')) return;
+    if (!confirm('确定用备份「' + name + '」覆盖当前数据库？\n账户、主机凭据等将一并恢复为该备份时的状态。\n系统会先自动留存一份恢复前备份。')) return;
     const old = btn.innerHTML;
     btn.disabled = true;
     btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>恢复中...';

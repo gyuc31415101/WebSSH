@@ -39,7 +39,7 @@ class SSHPool:
     def get_client(self, server_id):
         server = database.get_server(server_id)
         if server is None:
-            raise ConnectionError('服务器不存在')
+            raise ConnectionError('主机不存在')
         with self._lock:
             client = self._clients.get(server_id)
             if client is not None:
@@ -67,7 +67,7 @@ class SSHPool:
         """新建独立连接测试可达性，不影响连接池"""
         server = database.get_server(server_id)
         if server is None:
-            return False, '服务器不存在'
+            return False, '主机不存在'
         try:
             client = self._connect(server)
             client.close()

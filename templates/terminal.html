@@ -22,7 +22,7 @@
 <li>
     <a href="{{ url_for('index') }}">
         <i class="mdi mdi-server-network"></i>
-        <span>服务器列表</span>
+        <span>主机列表</span>
     </a>
 </li>
 <li>
@@ -50,7 +50,7 @@
     </a>
 </li>
 
-<li class="menu-title">当前服务器</li>
+<li class="menu-title">当前主机</li>
 
 <li class="mm-active">
     <a href="javascript: void(0);" class="ws-tab active" data-tab="overview">
@@ -126,7 +126,7 @@
 
             <div class="page-title-right">
                 <ol class="breadcrumb m-0">
-                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">服务器列表</a></li>
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">主机列表</a></li>
                     <li class="breadcrumb-item">{{ server.name }}</li>
                     <li class="breadcrumb-item active" id="wsCrumbCur">设备总览</li>
                 </ol>

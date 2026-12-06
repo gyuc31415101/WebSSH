@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}服务器列表 - WebSSH 管理平台{% endblock %}
+{% block title %}主机列表 - WebSSH 管理平台{% endblock %}
 
 {% block menu %}
 <li class="menu-title">管理</li>
@@ -8,7 +8,7 @@
 <li class="mm-active">
     <a href="{{ url_for('index') }}">
         <i class="mdi mdi-server-network"></i>
-        <span>服务器列表</span>
+        <span>主机列表</span>
     </a>
 </li>
 <li>
@@ -42,14 +42,14 @@
 <div class="row">
     <div class="col-12">
         <div class="page-title-box d-sm-flex align-items-center justify-content-between">
-            <h4 class="mb-sm-0 font-size-18">Linux 服务器
+            <h4 class="mb-sm-0 font-size-18">Linux 主机
                 <span class="badge badge-soft-primary ms-2 align-middle font-size-12">共 {{ servers|length }} 台</span>
             </h4>
 
             <div class="page-title-right">
                 <ol class="breadcrumb m-0">
                     <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
-                    <li class="breadcrumb-item active">服务器列表</li>
+                    <li class="breadcrumb-item active">主机列表</li>
                 </ol>
             </div>
 
@@ -67,7 +67,7 @@
                     <i class="mdi mdi-server-network text-primary font-size-20"></i>
                 </span></span>
                 <div class="overflow-hidden">
-                    <div class="text-muted font-size-12">服务器总数</div>
+                    <div class="text-muted font-size-12">主机总数</div>
                     <div class="fs-4 fw-bold" id="sumTotal">{{ servers|length }}</div>
                 </div>
             </div>
@@ -118,7 +118,7 @@
     <div class="col-12">
         <div class="d-flex flex-wrap gap-2 align-items-center">
             <button type="button" class="btn btn-primary waves-effect waves-light" onclick="openForm()">
-                <i class="mdi mdi-plus me-1"></i>添加服务器
+                <i class="mdi mdi-plus me-1"></i>添加主机
             </button>
             <button type="button" class="btn btn-light waves-effect" onclick="testAll()">
                 <i class="mdi mdi-refresh me-1"></i>全部检测
@@ -184,10 +184,10 @@
         <div class="card">
             <div class="card-body text-center py-5">
                 <i class="mdi mdi-server-network display-4 text-muted"></i>
-                <h5 class="mt-3 mb-1">还没有添加任何服务器</h5>
+                <h5 class="mt-3 mb-1">还没有添加任何主机</h5>
                 <p class="text-muted mb-0">添加后即可通过浏览器使用终端、文件管理、监控与防火墙等功能</p>
                 <button type="button" class="btn btn-primary mt-4 waves-effect waves-light" onclick="openForm()">
-                    <i class="mdi mdi-plus me-1"></i>添加服务器
+                    <i class="mdi mdi-plus me-1"></i>添加主机
                 </button>
             </div>
         </div>
@@ -197,18 +197,18 @@
 {% endblock %}
 
 {% block scripts %}
-<!-- 添加/编辑服务器 -->
+<!-- 添加/编辑主机 -->
 <div class="modal fade" id="serverModal" tabindex="-1" aria-labelledby="formTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="formTitle">添加服务器</h5>
+                <h5 class="modal-title" id="formTitle">添加主机</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="serverForm" onsubmit="return submitForm(event)">
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label" for="f_name">服务器名称 <span class="text-danger">*</span></label>
+                        <label class="form-label" for="f_name">主机名称 <span class="text-danger">*</span></label>
                         <input type="text" class="form-control" id="f_name" placeholder="如：生产 Web-01" required>
                     </div>
                     <div class="row">
@@ -301,7 +301,7 @@ function authChange() {
 
 function openForm(id) {
     editId = id || null;
-    document.getElementById('formTitle').textContent = id ? '编辑服务器' : '添加服务器';
+    document.getElementById('formTitle').textContent = id ? '编辑主机' : '添加主机';
     document.getElementById('pwdStar').style.display = id ? 'none' : '';
     document.getElementById('keyStar').style.display = id ? 'none' : '';
     const s = id ? SERVERS.find(x => x.id === id) : null;
@@ -398,7 +398,7 @@ async function submitForm(ev) {
 }
 
 async function delServer(id, name) {
-    if (!confirm('确定删除服务器「' + name + '」？该操作不可恢复。')) return;
+    if (!confirm('确定删除主机「' + name + '」？该操作不可恢复。')) return;
     const resp = await fetch('/api/servers/' + id, {method: 'DELETE'});
     const data = await resp.json();
     if (data.ok) { toast('已删除'); location.reload(); }
