@@ -96,6 +96,24 @@ def init_db():
             tx INTEGER DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_stats_sid_ts ON stats_history(server_id, ts);
+        CREATE TABLE IF NOT EXISTS sites (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    server_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    domains TEXT DEFAULT '',
+                    root TEXT DEFAULT '',
+                    port INTEGER DEFAULT 0,
+                    target TEXT DEFAULT '',
+                    host_header TEXT DEFAULT '',
+                    cmd TEXT DEFAULT '',
+                    run_user TEXT DEFAULT 'root',
+                    env_vars TEXT DEFAULT '',
+                    autostart INTEGER DEFAULT 1,
+                    enabled INTEGER DEFAULT 1,
+                    remark TEXT DEFAULT '',
+                    created_at TEXT DEFAULT (datetime('now','localtime'))
+                );
         CREATE TABLE IF NOT EXISTS alert_rules (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             server_id INTEGER NOT NULL,
@@ -504,5 +522,59 @@ def _cron_default(k):
 def delete_cron(task_id):
     conn = get_db()
     conn.execute('DELETE FROM cron_tasks WHERE id = ?', (task_id,))
+    conn.commit()
+    conn.close()
+
+
+# ---------------- 网址管理（站点/项目） ----------------
+
+SITE_FIELDS = ('name', 'type', 'domains', 'root', 'port', 'target', 'host_header',
+               'cmd', 'run_user', 'env_vars', 'autostart', 'enabled', 'remark')
+_SITE_DEFAULTS = {'port': 0, 'run_user': 'root', 'autostart': 1, 'enabled': 1}
+
+
+def list_sites(server_id, site_type=None):
+    conn = get_db()
+    if site_type:
+        rows = conn.execute('SELECT * FROM sites WHERE server_id = ? AND type = ? ORDER BY id',
+                            (server_id, site_type)).fetchall()
+    else:
+        rows = conn.execute('SELECT * FROM sites WHERE server_id = ? ORDER BY id',
+                            (server_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_site(site_id):
+    conn = get_db()
+    row = conn.execute('SELECT * FROM sites WHERE id = ?', (site_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def add_site(server_id, **kw):
+    conn = get_db()
+    cols = ', '.join(['server_id'] + list(SITE_FIELDS))
+    ph = ', '.join(['?'] * (len(SITE_FIELDS) + 1))
+    cur = conn.execute(f'INSERT INTO sites ({cols}) VALUES ({ph})',
+                       [server_id] + [kw.get(k, _SITE_DEFAULTS.get(k, '')) for k in SITE_FIELDS])
+    conn.commit()
+    sid = cur.lastrowid
+    conn.close()
+    return sid
+
+
+def update_site(site_id, **kw):
+    conn = get_db()
+    sets = ', '.join(f'{k} = ?' for k in SITE_FIELDS if k in kw)
+    conn.execute(f'UPDATE sites SET {sets} WHERE id = ?',
+                 [kw[k] for k in SITE_FIELDS if k in kw] + [site_id])
+    conn.commit()
+    conn.close()
+
+
+def delete_site(site_id):
+    conn = get_db()
+    conn.execute('DELETE FROM sites WHERE id = ?', (site_id,))
     conn.commit()
     conn.close()

@@ -61,6 +61,40 @@
             </div>
         </div>
 
+        <!-- 核心负载 / 磁盘分区 / 系统信息：复用 stats 采样中的 percpu / disks / sock 数据 -->
+        <div class="row g-3 ws-ovinfo-row">
+            <div class="col-xl-4">
+                <div class="card">
+                    <div class="card-header d-flex align-items-center">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-chip text-primary me-1"></i>核心负载</h5>
+                        <span class="ms-auto font-size-12 text-muted" id="ovCoreInfo"></span>
+                    </div>
+                    <div class="card-body ws-ovinfo-body">
+                        <div class="ws-core-grid" id="ovCores"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-4">
+                <div class="card">
+                    <div class="card-header d-flex align-items-center">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-harddisk text-primary me-1"></i>磁盘分区</h5>
+                        <span class="ms-auto font-size-12 text-muted" id="ovDiskInfo"></span>
+                    </div>
+                    <div class="card-body ws-ovinfo-body">
+                        <div class="ws-disk-list" id="ovDisks"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-4">
+                <div class="card">
+                    <div class="card-header d-flex align-items-center">
+                        <h5 class="card-title mb-0 font-size-15"><i class="mdi mdi-information-outline text-primary me-1"></i>系统信息</h5>
+                    </div>
+                    <div class="card-body ws-ovinfo-body" id="ovSysinfo"></div>
+                </div>
+            </div>
+        </div>
+
         <div class="row g-3">
             <div class="col-xl-6">
                 <div class="card">
@@ -70,7 +104,7 @@
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle mb-0" id="ovTopCpu">
                             <thead>
-                                <tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>用户</th><th>命令</th><th style="width:70px">操作</th></tr>
+                                <tr><th style="width:76px">PID</th><th style="width:110px">CPU%</th><th style="width:110px">MEM%</th><th style="width:80px">用户</th><th>命令</th><th style="width:70px">操作</th></tr>
                             </thead>
                             <tbody></tbody>
                         </table>
@@ -85,7 +119,7 @@
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle mb-0" id="ovTopMem">
                             <thead>
-                                <tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>用户</th><th>命令</th><th style="width:70px">操作</th></tr>
+                                <tr><th style="width:76px">PID</th><th style="width:110px">CPU%</th><th style="width:110px">MEM%</th><th style="width:80px">用户</th><th>命令</th><th style="width:70px">操作</th></tr>
                             </thead>
                             <tbody></tbody>
                         </table>

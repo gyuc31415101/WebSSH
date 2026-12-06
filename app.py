@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import queue
+import socket
 import threading
 import time
 from datetime import timedelta
@@ -15,6 +16,7 @@ from flask_sock import Sock
 
 import database
 import docker_manager
+import site_manager
 import ssh_manager
 from ssh_manager import pool
 
@@ -728,7 +730,9 @@ def api_stats(sid):
         return jsonify({'ok': True, 'stats': stats})
     except Exception as e:
         pool.drop(sid)
-        return jsonify({'ok': False, 'msg': str(e)})
+        msg = ('服务器域名无法解析，请检查域名 DNS 或改用 IP 地址'
+               if isinstance(e, socket.gaierror) else str(e))
+        return jsonify({'ok': False, 'msg': msg})
 
 
 @app.route('/api/servers/<int:sid>/network')
@@ -1585,6 +1589,158 @@ def api_dk_service(sid):
     _audit('Docker 服务操作', sid, action)
     docker_manager.service_action(sid, action)
     return jsonify({'ok': True})
+
+
+# ---------------- 网址管理 ----------------
+
+def _st(fn):
+    """网址管理 API 统一异常转 JSON"""
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(sid, *args, **kwargs):
+        try:
+            return fn(sid, *args, **kwargs)
+        except (ValueError, IOError) as e:
+            return jsonify({'ok': False, 'msg': str(e)})
+        except Exception as e:
+            pool.drop(sid)
+            return jsonify({'ok': False, 'msg': str(e)})
+    return wrapper
+
+
+@app.route('/api/servers/<int:sid>/sites/env')
+@login_required
+@_st
+def api_sites_env(sid):
+    return jsonify({'ok': True, **site_manager.env_status(sid)})
+
+
+@app.route('/api/servers/<int:sid>/sites/env/versions')
+@login_required
+@_st
+def api_sites_env_versions(sid):
+    env = request.args.get('env', '')
+    return jsonify({'ok': True, **site_manager.env_versions(sid, env)})
+
+
+@app.route('/api/servers/<int:sid>/sites/env/install', methods=['POST'])
+@login_required
+@_st
+def api_sites_env_install(sid):
+    d = request.get_json(silent=True) or {}
+    env, version = d.get('env', ''), (d.get('version') or '').strip()
+    _audit('安装站点环境', sid, f'{env} {version}'.strip())
+    r = site_manager.install_env(sid, env, version)
+    if env == 'php':  # PHP 安装/切换后 fpm 监听地址可能变化，刷新已有 PHP 站点反代配置
+        for s in database.list_sites(sid, 'php'):
+            try:
+                site_manager.apply_site(sid, s)
+            except Exception:
+                pass
+    return jsonify({'ok': True, 'msg': f"{site_manager.ENVS[env]['label']} 安装完成",
+                    'version': r['version'], 'envs': r['envs'],
+                    'nginx_running': r['nginx_running']})
+
+
+@app.route('/api/servers/<int:sid>/sites')
+@login_required
+@_st
+def api_sites(sid):
+    sites = database.list_sites(sid, request.args.get('type') or None)
+    st = site_manager.sites_status(sid, sites)
+    for s in sites:
+        s['status'] = st.get(s['id'], 'missing')
+    return jsonify({'ok': True, 'sites': sites})
+
+
+@app.route('/api/servers/<int:sid>/sites', methods=['POST'])
+@login_required
+@_st
+def api_sites_add(sid):
+    d = request.get_json(silent=True) or {}
+    p = site_manager.check_payload(d, d.get('type', ''))
+    if any(s['name'] == p['name'] and s['type'] == p['type'] for s in database.list_sites(sid)):
+        return jsonify({'ok': False, 'msg': '同类型下已存在同名站点'})
+    site_manager.require_envs(sid, p['type'])
+    site_id = database.add_site(sid, **p)
+    _audit('添加站点', sid, f"{p['type']} {p['name']}")
+    try:
+        site_manager.apply_site(sid, database.get_site(site_id))
+    except Exception as e:
+        database.delete_site(site_id)
+        return jsonify({'ok': False, 'msg': f'创建失败: {e}'})
+    msg = '站点已创建'
+    if d.get('open_port'):
+        msg += site_manager.open_port(sid, p['port'])
+    return jsonify({'ok': True, 'id': site_id, 'msg': msg})
+
+
+@app.route('/api/servers/<int:sid>/sites/<int:site_id>', methods=['PUT'])
+@login_required
+@_st
+def api_sites_update(sid, site_id):
+    site = database.get_site(site_id)
+    if not site or site['server_id'] != sid:
+        return jsonify({'ok': False, 'msg': '站点不存在'}), 404
+    d = request.get_json(silent=True) or {}
+    p = site_manager.check_payload(d, site['type'])
+    site_manager.require_envs(sid, p['type'])
+    _audit('编辑站点', sid, f"{p['type']} {p['name']}")
+    database.update_site(site_id, **p)
+    site_manager.apply_site(sid, database.get_site(site_id))
+    msg = '站点已更新'
+    if d.get('open_port'):
+        msg += site_manager.open_port(sid, p['port'])
+    return jsonify({'ok': True, 'msg': msg})
+
+
+@app.route('/api/servers/<int:sid>/sites/<int:site_id>', methods=['DELETE'])
+@login_required
+@_st
+def api_sites_delete(sid, site_id):
+    site = database.get_site(site_id)
+    if not site or site['server_id'] != sid:
+        return jsonify({'ok': False, 'msg': '站点不存在'}), 404
+    _audit('删除站点', sid, f"{site['type']} {site['name']}")
+    site_manager.remove_site(sid, site)
+    database.delete_site(site_id)
+    return jsonify({'ok': True, 'msg': '站点已删除（项目文件保留）'})
+
+
+@app.route('/api/servers/<int:sid>/sites/<int:site_id>/action', methods=['POST'])
+@login_required
+@_st
+def api_sites_action(sid, site_id):
+    site = database.get_site(site_id)
+    if not site or site['server_id'] != sid:
+        return jsonify({'ok': False, 'msg': '站点不存在'}), 404
+    action = (request.get_json(silent=True) or {}).get('action', '')
+    _audit('站点操作', sid, f"{action} {site['name']}")
+    enabled = site_manager.site_action(sid, site, action)
+    database.update_site(site_id, enabled=enabled)
+    return jsonify({'ok': True, 'msg': f'已执行 {action}'})
+
+
+@app.route('/api/servers/<int:sid>/sites/<int:site_id>/logs')
+@login_required
+@_st
+def api_sites_logs(sid, site_id):
+    site = database.get_site(site_id)
+    if not site or site['server_id'] != sid:
+        return jsonify({'ok': False, 'msg': '站点不存在'}), 404
+    return jsonify({'ok': True, 'content': site_manager.site_logs(
+        sid, site, request.args.get('lines', '200'), request.args.get('kind', ''))})
+
+
+@app.route('/api/servers/<int:sid>/sites/<int:site_id>/conf')
+@login_required
+@_st
+def api_sites_conf(sid, site_id):
+    site = database.get_site(site_id)
+    if not site or site['server_id'] != sid:
+        return jsonify({'ok': False, 'msg': '站点不存在'}), 404
+    return jsonify({'ok': True, 'conf': site_manager.site_conf(sid, site)})
 
 
 # ---------------- 批量执行 ----------------

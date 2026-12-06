@@ -8,6 +8,48 @@
    以便顶栏「布局模式」切换深色时自动适配。
    ========================================================================== */
 
+/* ---------------- 基础框架布局：紧凑化 + 美化（覆盖 Minia 默认尺寸） ----------------
+   Minia 默认：顶栏 70px / 侧栏 250px / 页脚 60px，整体偏空旷。
+   这里统一收敛为 56 / 210 / 40，并微调菜单与顶栏细节。
+   侧栏宽度只在默认（lg）模式下覆盖，紧凑（md=160px）/ 图标（sm=70px）模式沿用模板值。 */
+:root {
+  --ws-header-h: 56px;
+  --ws-sidebar-w: 210px;
+  --ws-footer-h: 40px;
+}
+
+/* 顶栏：降低高度，加一层极浅投影替代生硬的边框分界 */
+.navbar-header { height: var(--ws-header-h); padding-right: 12px; }
+.header-item { height: var(--ws-header-h); }
+.logo { line-height: calc(var(--ws-header-h) - 1px); }
+#page-topbar { box-shadow: 0 1px 3px rgba(33, 37, 41, .05); }
+.header-profile-user { height: 30px; width: 30px; padding: 2px; }
+
+/* 侧栏 / 内容区 / 页脚跟随新尺寸 */
+.vertical-menu { top: var(--ws-header-h); }
+.page-content { padding: calc(var(--ws-header-h) + 16px) 16px calc(var(--ws-footer-h) + 8px); }
+.page-title-box { padding-bottom: 14px; }
+.footer {
+  height: var(--ws-footer-h); padding: 0 16px;
+  display: flex; align-items: center; font-size: 12px;
+}
+@media (min-width: 768px) {
+  body:not([data-sidebar-size="md"]):not([data-sidebar-size="sm"]) .vertical-menu { width: var(--ws-sidebar-w); }
+  body:not([data-sidebar-size="md"]):not([data-sidebar-size="sm"]) .navbar-brand-box { width: var(--ws-sidebar-w); }
+  body:not([data-sidebar-size="md"]):not([data-sidebar-size="sm"]) .main-content { margin-left: var(--ws-sidebar-w); }
+  body:not([data-sidebar-size="md"]):not([data-sidebar-size="sm"]) .footer { left: var(--ws-sidebar-w); }
+}
+
+/* 侧栏菜单：收紧留白、缩小分组标题，浅色侧栏加悬浮底色 */
+#sidebar-menu ul li a { padding: .55rem 1.1rem; font-size: .85rem; }
+#sidebar-menu ul li a i { min-width: 1.5rem; font-size: 1.1rem; }
+#sidebar-menu ul li ul.sub-menu li a { padding-left: 2.9rem; }
+#sidebar-menu ul li ul.sub-menu li ul.sub-menu li a { padding-left: 4rem; }
+.menu-title { padding: 10px 1.1rem 6px !important; font-size: 11px; letter-spacing: .06em; }
+body:not([data-sidebar="dark"]):not([data-sidebar="brand"]) #sidebar-menu ul li a:hover {
+  background-color: var(--bs-tertiary-bg);
+}
+
 /* ---------------- 满屏控制台布局（terminal 页专用） ---------------- */
 /* 原生控件 / 滚动条随主题变色（当前 bootstrap.min.css 版本未声明 color-scheme） */
 body[data-bs-theme="light"] { color-scheme: light; }
@@ -20,7 +62,7 @@ body.ws-fullheight .main-content {
 }
 body.ws-fullheight .page-content {
   flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden;
-  padding-top: calc(70px + 10px); padding-bottom: 12px;
+  padding-top: calc(var(--ws-header-h) + 10px); padding-bottom: 12px;
 }
 body.ws-fullheight .page-content > .container-fluid {
   flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
@@ -40,7 +82,7 @@ body.ws-fullheight .page-title-row { flex: 0 0 auto; }
 .ws-pane > .row { flex: 0 0 auto; }
 /* 图表行：卡片直接使用确定高度。不能依赖 .ws-fill{height:100%} —— .row 是 flex-wrap 容器，
    行内项目按内容定高，百分比会解析成内容高度，canvas/日志列表就会把卡片撑高并溢出到下方 TOP5 */
-.ws-pane > .ws-chart-row .ws-fill { height: clamp(360px, calc(100vh - 640px), 600px); }
+.ws-pane > .ws-chart-row .ws-fill { height: clamp(360px, calc(100vh - 610px), 600px); }
 
 /* ---------------- 通用小工具 ---------------- */
 .ws-mono { font-family: Consolas, "Courier New", monospace; }
@@ -53,34 +95,71 @@ body.ws-fullheight .page-title-row { flex: 0 0 auto; }
 
 /* ---------------- 设备总览：环形指标卡片 ---------------- */
 .ws-rings {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 14px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 14px;
   flex: 0 0 auto;
 }
-@media (max-width: 1599px) { .ws-rings { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1799px) { .ws-rings { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 575px)  { .ws-rings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ws-ring { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.ws-ring.ws-plain { justify-content: flex-start; }
-.ws-ring .ws-k { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.ws-ring .ws-k {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--bs-secondary-color);
+}
+.ws-ring .ws-k i { font-size: 15px; color: var(--bs-primary); }
 .ws-ring .ws-v {
-  font-size: 17px; font-weight: 700; color: var(--bs-emphasis-color);
+  font-size: 16px; font-weight: 700; color: var(--bs-emphasis-color);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ws-ring .ws-sub {
   font-size: 12px; color: var(--bs-secondary-color); margin-top: 6px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ws-ring .ws-rg { position: relative; width: 86px; height: 86px; flex-shrink: 0; }
+.ws-ring .ws-rg { position: relative; width: 74px; height: 74px; flex-shrink: 0; }
 .ws-ring .ws-rg .pct {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-size: 19px; font-weight: 700;
+  font-size: 16px; font-weight: 700;
 }
-.ws-ring .ws-rg .pct i { font-style: normal; font-size: 12px; margin-left: 1px; }
+.ws-ring .ws-rg .pct i { font-style: normal; font-size: 11px; margin-left: 1px; }
+/* 运行时间卡右侧：与环形同尺寸的软色图标块，保持六卡视觉对齐 */
+.ws-ring .ws-hosticon {
+  width: 74px; height: 74px; flex-shrink: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(81, 86, 190, .12); color: var(--bs-primary); font-size: 32px;
+}
 /* 指标卡 / 服务器卡：轻微悬浮反馈 */
 .ws-rings > .card, .card.ws-hover { transition: box-shadow .2s, transform .2s; }
 .ws-rings > .card:hover, .card.ws-hover:hover {
   transform: translateY(-2px);
   box-shadow: 0 6px 16px rgba(49, 53, 51, .1);
 }
+
+/* ---------------- 设备总览：核心负载 / 磁盘分区 / 系统信息 ---------------- */
+/* 三卡等高，内容超出卡内滚动，避免核心数/分区数不同时行高参差不齐 */
+.ws-ovinfo-row .card { height: 268px; display: flex; flex-direction: column; }
+.ws-ovinfo-row .card-header { flex: 0 0 auto; }
+.ws-ovinfo-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.ws-core-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+@media (max-width: 575px) { .ws-core-grid { grid-template-columns: 1fr; } }
+.ws-core { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.ws-core-k { width: 42px; flex-shrink: 0; color: var(--bs-secondary-color); font-family: Consolas, "Courier New", monospace; }
+.ws-core-v { width: 36px; flex-shrink: 0; text-align: right; }
+.ws-disk-list { display: flex; flex-direction: column; gap: 12px; }
+.ws-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.ws-tile {
+  display: flex; flex-direction: column; gap: 2px; text-align: center;
+  padding: 8px 4px; border-radius: 8px; background: var(--bs-tertiary-bg);
+}
+.ws-tile b { font-size: 16px; color: var(--bs-emphasis-color); }
+.ws-tile span { font-size: 11px; color: var(--bs-secondary-color); white-space: nowrap; }
+.ws-info-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 6px 0; font-size: 12.5px; border-bottom: 1px dashed var(--bs-border-color);
+}
+.ws-info-row:last-child { border-bottom: none; }
+.ws-info-row span { color: var(--bs-secondary-color); flex-shrink: 0; }
+.ws-info-row b { font-weight: 600; min-width: 0; }
+/* TOP5 表格内的迷你占比条 */
+.ws-cellbar { min-width: 24px; max-width: 46px; }
 
 /* ---------------- 设备总览：图表卡 ---------------- */
 .ws-ifsel { width: 132px; }
@@ -116,6 +195,21 @@ body.ws-fullheight .page-title-row { flex: 0 0 auto; }
 .fw-log-area { flex: 1 1 auto; min-height: 0; overflow: hidden; border-top: 1px solid var(--bs-border-color); }
 .ws-pager { flex: 0 0 auto; }
 .ws-pager .btn:disabled { opacity: .4; }
+/* 批量屏蔽/解除进度遮罩：覆盖整个防火墙页，loading 更醒目且阻断重复点击 */
+#pane-fw { position: relative; }
+.ws-busy-overlay {
+  position: absolute; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(var(--bs-body-bg-rgb), .6);
+  backdrop-filter: blur(2px);
+}
+.ws-busy-box {
+  display: flex; align-items: center; gap: 12px;
+  padding: 16px 26px; border-radius: 10px;
+  background: var(--bs-body-bg); border: 1px solid var(--bs-border-color);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+  font-size: 14px; font-weight: 600;
+}
 /* xxl 以下两列上下堆叠，无法一屏容纳，回退为滚动布局 */
 @media (max-width: 1399.98px) {
   #pane-fw.active { overflow-y: auto; }
@@ -311,7 +405,7 @@ tr:hover .ws-ops { opacity: 1; }
 
 /* ---------------- 移动端适配 ---------------- */
 @media (max-width: 767px) {
-  body.ws-fullheight .page-content { padding-top: calc(70px + 6px); }
+  body.ws-fullheight .page-content { padding-top: calc(var(--ws-header-h) + 6px); }
   .ws-term-tabs { flex-wrap: nowrap; }
   #pane-files .card-body,
   #pane-term .card-body { row-gap: 6px; }

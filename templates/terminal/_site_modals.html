@@ -1,0 +1,126 @@
+<!-- 网址管理 · 添加/编辑站点（字段按项目类型动态显隐） -->
+<div class="modal fade" id="stEditModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="stEditTitle">添加站点</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6 mb-3 st-f" id="stGName">
+                        <label class="form-label" for="stFName">项目名称 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="stFName" placeholder="如 my-app">
+                    </div>
+                    <div class="col-md-6 mb-3 st-f" id="stGRemark">
+                        <label class="form-label" for="stFRemark">备注</label>
+                        <input type="text" class="form-control" id="stFRemark" placeholder="请输入备注，可为空">
+                    </div>
+                    <div class="col-12 mb-3 st-f" id="stGDomains">
+                        <label class="form-label" for="stFDomains"><span id="stDomainsLabel">域名</span> <span class="text-danger" id="stDomainsReq">*</span></label>
+                        <textarea class="form-control ws-mono" id="stFDomains" rows="3" spellcheck="false" placeholder="如需填写多个域名，请换行填写，每行一个域名，默认为80端口&#10;IP地址格式：192.168.1.199&#10;泛解析添加方法 *.domain.com&#10;如另加端口格式为 www.domain.com:88"></textarea>
+                        <div class="form-text d-none" id="stDomainsHint">可选：绑定域名后自动创建 Nginx 反向代理到项目端口（需已安装 Nginx 并填写项目端口）</div>
+                    </div>
+                    <div class="col-md-8 mb-3 st-f" id="stGRoot">
+                        <label class="form-label" for="stFRoot"><span id="stRootLabel">根目录</span> <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control ws-mono" id="stFRoot" placeholder="/www/wwwroot">
+                    </div>
+                    <div class="col-md-4 mb-3 st-f" id="stGPort">
+                        <label class="form-label" for="stFPort"><span id="stPortLabel">监听端口</span> <span class="text-danger d-none" id="stPortReq">*</span></label>
+                        <input type="number" class="form-control ws-mono" id="stFPort" min="1" max="65535" placeholder="80">
+                    </div>
+                    <div class="col-md-8 mb-3 st-f" id="stGTarget">
+                        <label class="form-label" for="stFTarget">代理目标 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control ws-mono" id="stFTarget" placeholder="http://127.0.0.1:3000 或 unix:/tmp/app.sock">
+                    </div>
+                    <div class="col-md-4 mb-3 st-f" id="stGHost">
+                        <label class="form-label" for="stFHost">发送域名 (Host)</label>
+                        <input type="text" class="form-control ws-mono" id="stFHost" placeholder="$http_host">
+                    </div>
+                    <div class="col-12 mb-3 st-f" id="stGCmd">
+                        <label class="form-label" for="stFCmd">启动命令 <span class="text-danger">*</span></label>
+                        <textarea class="form-control ws-mono" id="stFCmd" rows="2" spellcheck="false" placeholder="如 java -jar app.jar --server.port=8080 / node app.js / ./myapp"></textarea>
+                    </div>
+                    <div class="col-md-4 mb-3 st-f" id="stGUser">
+                        <label class="form-label" for="stFUser">运行用户</label>
+                        <input type="text" class="form-control ws-mono" id="stFUser" placeholder="root">
+                    </div>
+                    <div class="col-md-8 mb-3 st-f" id="stGEnv">
+                        <label class="form-label" for="stFEnv">环境变量（每行一条，KEY=value）</label>
+                        <textarea class="form-control ws-mono" id="stFEnv" rows="2" spellcheck="false" placeholder="NODE_ENV=production"></textarea>
+                    </div>
+                    <div class="col-12 d-flex gap-4 flex-wrap st-f" id="stGChecks">
+                        <div class="form-check st-f" id="stGAutostart">
+                            <input class="form-check-input" type="checkbox" id="stFAutostart" checked>
+                            <label class="form-check-label font-size-13" for="stFAutostart">开机自启</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="stFOpenPort" checked>
+                            <label class="form-check-label font-size-13" for="stFOpenPort">放行端口（防火墙已启用时自动放行监听/项目端口）</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" id="stEditSubmit" onclick="stSave()">确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 网址管理 · 环境版本安装/切换（稳定/开发各 10 个大版本 + 已装版本 + 软件源默认版） -->
+<div class="modal fade" id="stVerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="stVerTitle">版本选择</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3 font-size-13" id="stVerCurrent"></div>
+                <label class="form-label" for="stVerSelect">选择版本</label>
+                <select class="form-select" id="stVerSelect"></select>
+                <div class="form-text">生产环境建议选稳定版本；指定版本从官方源下载，需目标服务器可访问外网，Nginx/PHP/Python 为源码编译安装耗时较长。多版本可并存，随时可切换。</div>
+                <div class="text-danger font-size-12 mt-2 d-none" id="stVerMsg"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light waves-effect" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary waves-effect waves-light" id="stVerSubmit" onclick="stVerSubmit()">安装</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 网址管理 · 站点日志 -->
+<div class="modal fade" id="stLogModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="stLogTitle">站点日志</h5>
+                <select class="form-select form-select-sm ms-auto me-2 d-none" id="stLogKind" style="width:130px" onchange="stLogRefresh()">
+                    <option value="error">错误日志</option>
+                    <option value="access">访问日志</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-light waves-effect me-2" onclick="stLogRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre class="ws-logview ws-logmodal" id="stLogView"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 网址管理 · 生效配置查看 -->
+<div class="modal fade" id="stConfModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="stConfTitle">生效配置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="stConfBody"></div>
+        </div>
+    </div>
+</div>

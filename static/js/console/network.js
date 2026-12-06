@@ -76,7 +76,13 @@ async function loadFirewall(manual) {
 }
 function renderFwRules() {
   if (!FW) return;
-  renderPaged(fwRulesPg, FW.rules || [], '#fwRulesArea', '#tblFw tbody', (rl, i) => `<tr>
+  // 已屏蔽 IP 的 DENY/rich 规则已在「已屏蔽 IP」tab 展示，现有规则列表不再重复
+  const banned = BANS.map(b => b.ip).filter(Boolean);
+  const banRe = banned.length
+    ? new RegExp('\\b(' + banned.map(ip => ip.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b')
+    : null;
+  const rules = (FW.rules || []).filter(rl => !banRe || !banRe.test(`${rl.port || ''} ${rl.dir || ''}`));
+  renderPaged(fwRulesPg, rules, '#fwRulesArea', '#tblFw tbody', (rl, i) => `<tr>
     <td>${rl.num ?? ((fwRulesPg.page - 1) * fwRulesPg.size + i + 1)}</td><td><b>${esc(rl.port || '-')}</b></td><td>${esc(rl.proto || '-')}</td>
     <td><span class="badge badge-soft-${/ALLOW|ACCEPT/.test(rl.action) ? 'success' : 'danger'}">${esc(rl.action)}</span></td>
     <td>${esc(rl.dir || 'IN')}</td>
@@ -196,6 +202,7 @@ function renderBanList(bans) {
   const cnt = document.getElementById('banCount');
   if (cnt) cnt.textContent = BANS.length;
   renderBanPage();
+  renderFwRules();  // 屏蔽列表变化后同步过滤现有规则列表
 }
 function renderBanPage() {
   renderPaged(banPg, BANS, '#banArea', '#tblBans tbody', b => `<tr>
@@ -238,6 +245,31 @@ async function unbanIp(ip) {
 }
 
 /* --- 一键批量：屏蔽登录失败 IP / 解除全部屏蔽 --- */
+let banBusy = false;
+// 批量操作期间按钮置为 loading 态，完成后还原；返回还原函数
+function banBtnLoading(btn, text) {
+  if (!btn) return null;
+  const html = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<i class="mdi mdi-loading mdi-spin me-1"></i>${text}`;
+  return () => { btn.disabled = false; btn.innerHTML = html; };
+}
+// 整页进度遮罩：半透明模糊 + 居中 spinner 卡片，比按钮小图标更醒目
+function banBusyOverlay(text) {
+  let ov = document.getElementById('fwBusyOverlay');
+  if (!text) { if (ov) ov.remove(); return; }
+  if (!ov) {
+    const pane = document.getElementById('pane-fw');
+    pane.scrollTop = 0;  // 滚动布局下先回顶，保证遮罩可见
+    ov = document.createElement('div');
+    ov.id = 'fwBusyOverlay';
+    ov.className = 'ws-busy-overlay';
+    pane.appendChild(ov);
+  }
+  ov.innerHTML = `<div class="ws-busy-box">
+    <span class="spinner-border text-primary" role="status"></span>
+    <span>${esc(text)}</span></div>`;
+}
 async function banBatch(action, ips, duration = 'perm') {
   const r = await fetch(`/api/servers/${SID}/bans/batch`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -247,17 +279,27 @@ async function banBatch(action, ips, duration = 'perm') {
              : ('操作失败: ' + (r.msg || '')), r.ok && !fail.length);
   loadSshLog(); loadFirewall(); loadOvSsh();
 }
-async function banFailedAll() {
+async function banFailedAll(btn) {
+  if (banBusy) return;
   const banned = new Set(BANS.map(b => b.ip));
   const ips = SSH_FAIL_IPS.filter(ip => !banned.has(ip));
   if (!ips.length) { toast('近期没有可屏蔽的登录失败 IP', false); return; }
   if (!confirm(`永久屏蔽以下 ${ips.length} 个登录失败 IP？\n${ips.join('\n')}`)) return;
-  await banBatch('add', ips, 'perm');
+  banBusy = true;
+  const restore = banBtnLoading(btn, '屏蔽中...');
+  banBusyOverlay(`正在批量屏蔽 ${ips.length} 个 IP，请稍候...`);
+  try { await banBatch('add', ips, 'perm'); }
+  finally { banBusy = false; banBusyOverlay(null); if (restore) restore(); }
 }
-async function unbanAll() {
+async function unbanAll(btn) {
+  if (banBusy) return;
   if (!BANS.length) { toast('当前没有已屏蔽 IP', false); return; }
   if (!confirm(`解除全部 ${BANS.length} 个已屏蔽 IP？`)) return;
-  await banBatch('remove', BANS.map(b => b.ip));
+  banBusy = true;
+  const restore = banBtnLoading(btn, '解除中...');
+  banBusyOverlay(`正在解除 ${BANS.length} 个 IP 的屏蔽，请稍候...`);
+  try { await banBatch('remove', BANS.map(b => b.ip)); }
+  finally { banBusy = false; banBusyOverlay(null); if (restore) restore(); }
 }
 /* ---------------- 网络设置 ---------------- */
 let NC = null;

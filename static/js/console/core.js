@@ -17,7 +17,9 @@ function tabFromHash() {
   return {tab: WS_TABS.includes(parts[0]) ? parts[0] : 'overview', sub: parts[1] || ''};
 }
 function tabHash(tab) {
-  return '#' + tab + (tab === 'docker' ? '/' + dkSub : '');
+  if (tab === 'docker') return '#docker/' + dkSub;
+  if (tab === 'site') return '#site/' + stSub;
+  return '#' + tab;
 }
 
 async function activateTab(tab, push = true) {
@@ -58,6 +60,7 @@ async function activateTab(tab, push = true) {
   if (tab === 'cron') loadCrons();
   if (tab === 'services' && !svcLoaded) loadServices();
   if (tab === 'docker') dkEnter(); else dkLeave();
+  if (tab === 'site') stEnter();
   if (tab === 'overview') startOverview(); else stopOverview();
 }
 document.querySelectorAll('[data-tab]').forEach(a => a.addEventListener('click', () => activateTab(a.dataset.tab)));
@@ -66,6 +69,7 @@ document.querySelectorAll('[data-tab]').forEach(a => a.addEventListener('click',
 window.addEventListener('popstate', () => {
   const {tab, sub} = tabFromHash();
   if (tab === 'docker' && DK_SUBS.includes(sub)) dkSub = sub;
+  if (tab === 'site' && ST_SUBS.includes(sub)) stSub = sub;
   activateTab(tab, false);
 });
 function fmtSize(n) {
@@ -127,6 +131,7 @@ function renderPaged(st, items, areaSel, bodySel, rowHtml, emptyHtml, ids, estRo
 setTimeout(() => {
   const {tab, sub} = tabFromHash();
   if (tab === 'docker' && DK_SUBS.includes(sub)) dkSub = sub;
+  if (tab === 'site' && ST_SUBS.includes(sub)) stSub = sub;
   if (tab !== 'overview') activateTab(tab, false); else startOverview();
   history.replaceState({tab}, '', tabHash(tab));
 }, 0);

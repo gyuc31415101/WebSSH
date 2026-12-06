@@ -1,0 +1,50 @@
+    <!-- ============ 网址管理 ============ -->
+    <div class="ws-pane" id="pane-site">
+        <div class="card">
+            <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                <h5 class="card-title mb-0 font-size-15">网址管理</h5>
+                <span class="badge badge-soft-secondary" id="stNginxState">检测中</span>
+                <ul class="nav nav-pills ms-auto mb-0" id="stSubNav">
+                    <li class="nav-item"><button type="button" class="nav-link active" data-stsub="php" onclick="stSwitch('php')">PHP项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="java" onclick="stSwitch('java')">Java项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="node" onclick="stSwitch('node')">Node项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="go" onclick="stSwitch('go')">Go项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="python" onclick="stSwitch('python')">Python项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="net" onclick="stSwitch('net')">Net项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="proxy" onclick="stSwitch('proxy')">反向代理</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="html" onclick="stSwitch('html')">HTML项目</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-stsub="other" onclick="stSwitch('other')">其他项目</button></li>
+                </ul>
+                <button type="button" class="btn btn-sm btn-light waves-effect" onclick="stRefresh()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+            </div>
+        </div>
+        <!-- 环境缺失提示（按当前项目类型动态渲染，支持一键自动安装） -->
+        <div id="stMissing" class="card d-none">
+            <div class="card-body text-center py-5 text-muted">
+                <i class="mdi mdi-alert-circle-outline display-4 text-warning"></i>
+                <h5 class="mt-3" id="stMissingTitle">环境未安装</h5>
+                <p class="mb-3 font-size-13">该服务器缺少运行此类项目所需的环境，点击下方按钮选择版本安装（提供最新稳定 / 开发版本）</p>
+                <div class="d-flex justify-content-center gap-2 flex-wrap" id="stMissingBtns"></div>
+            </div>
+        </div>
+        <div id="stWrap" class="d-none">
+            <div class="card">
+                <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
+                    <button class="btn btn-sm btn-primary waves-effect waves-light" id="stAddBtn" onclick="stOpenEdit()"><i class="mdi mdi-plus me-1"></i>添加站点</button>
+                    <span class="badge badge-soft-info" id="stEnvBadge"></span>
+                    <input type="text" class="form-control form-control-sm ms-auto" id="stSearch" style="width:220px" placeholder="搜索名称 / 域名 / 备注" oninput="renderSites()">
+                    <button class="btn btn-sm btn-light waves-effect" onclick="loadSites()"><i class="mdi mdi-refresh me-1"></i>刷新</button>
+                </div>
+            </div>
+            <div class="card ws-filelist-card">
+                <div class="card-body">
+                    <div class="ws-filelist">
+                        <table class="table table-sm table-hover align-middle mb-0" id="tblSites">
+                            <thead></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>

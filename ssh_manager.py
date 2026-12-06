@@ -294,6 +294,8 @@ echo "===SWAP==="; free -b | awk 'NR==3{print $2" "$3}'
 echo "===DISK==="; df -P -B1 -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null | tail -n +2
 echo "===NET==="; awk -F': ' 'NR>2 && NF>=2 {split($2,a," "); gsub(/^ +| +$/,"",$1); print $1, a[1], a[9]}' /proc/net/dev
 echo "===PROCS==="; ps -e --no-headers | wc -l
+echo "===SOCK==="; cat /proc/net/sockstat 2>/dev/null
+echo "===USERS==="; who 2>/dev/null | wc -l
 echo "===TOPCPU==="; ps aux --sort=-pcpu | head -6
 echo "===TOPMEM==="; ps aux --sort=-pmem | head -6
 echo "===OS==="; grep -E '^PRETTY_NAME' /etc/os-release 2>/dev/null | cut -d'"' -f2
@@ -498,6 +500,8 @@ def firewall_action(server_id, action, port=None, proto='tcp', num=None, rule_ac
     if not fw.get('installed', True):
         raise ValueError('未安装防火墙，请先点击“自动安装防火墙”')
     fw_type = fw['type']
+    # proto=both 时同时下发 tcp/udp 两条规则
+    protos = ['tcp', 'udp'] if proto in ('both', 'tcp+udp') else [proto]
     cmds = []
     if action in ('allow', 'deny'):
         if not port:
@@ -505,22 +509,24 @@ def firewall_action(server_id, action, port=None, proto='tcp', num=None, rule_ac
         if not re.match(r'^[\d:]+$', port):
             raise ValueError('端口格式非法')
         if fw_type == 'ufw':
-            cmds = [f'ufw {action} {port}/{proto}']
+            cmds = [f'ufw {action} {port}/{p}' for p in protos]
         elif fw_type == 'firewalld':
             flag = 'add-port' if action == 'allow' else 'remove-port'
-            cmds = [f'firewall-cmd --permanent --{flag}={port}/{proto}', 'firewall-cmd --reload']
+            cmds = [f'firewall-cmd --permanent --{flag}={port}/{p}' for p in protos] + \
+                   ['firewall-cmd --reload']
         else:
             target = 'ACCEPT' if action == 'allow' else 'DROP'
-            cmds = [f'iptables -I INPUT -p {proto} --dport {port} -j {target}']
+            cmds = [f'iptables -I INPUT -p {p} --dport {port} -j {target}' for p in protos]
     elif action == 'delete':
         if fw_type == 'ufw':
             cmds = [f'ufw --force delete {int(num)}'] if num else \
-                   [f"ufw --force delete {(rule_action or 'ALLOW').lower()} {port}/{proto}"]
+                   [f"ufw --force delete {(rule_action or 'ALLOW').lower()} {port}/{p}" for p in protos]
         elif fw_type == 'firewalld':
-            cmds = [f'firewall-cmd --permanent --remove-port={port}/{proto}', 'firewall-cmd --reload']
+            cmds = [f'firewall-cmd --permanent --remove-port={port}/{p}' for p in protos] + \
+                   ['firewall-cmd --reload']
         else:
             target = 'DROP' if rule_action == 'DENY' else 'ACCEPT'
-            cmds = [f'iptables -D INPUT -p {proto} --dport {port} -j {target}']
+            cmds = [f'iptables -D INPUT -p {p} --dport {port} -j {target}' for p in protos]
     elif action in ('enable', 'disable'):
         if fw_type == 'iptables':
             raise ValueError('iptables 模式不支持整体启停')
@@ -954,7 +960,8 @@ def _parse_stats(out):
     mem = _section(out, 'MEM').split()
     if len(mem) >= 3:
         total, used, avail = (int(x) for x in mem)
-        stats['mem'] = {'total': total, 'used': used, 'percent': round(used * 100 / total) if total else 0}
+        stats['mem'] = {'total': total, 'used': used, 'avail': avail,
+                        'percent': round(used * 100 / total) if total else 0}
     swap = _section(out, 'SWAP').split()
     if len(swap) >= 2 and int(swap[0]) > 0:
         stats['swap'] = {'total': int(swap[0]), 'used': int(swap[1]),
@@ -979,6 +986,21 @@ def _parse_stats(out):
         stats['processes'] = int(_section(out, 'PROCS'))
     except ValueError:
         stats['processes'] = 0
+    sock = {}
+    for line in _section(out, 'SOCK').splitlines():
+        parts = line.split()
+        try:
+            if len(parts) >= 3 and parts[0] in ('TCP:', 'UDP:'):
+                sock[parts[0].rstrip(':').lower()] = int(parts[2])
+            if len(parts) >= 7 and parts[0] == 'TCP:':
+                sock['tw'] = int(parts[6])
+        except ValueError:
+            continue
+    stats['sock'] = sock
+    try:
+        stats['users'] = int(_section(out, 'USERS'))
+    except ValueError:
+        stats['users'] = 0
 
     def proc_list(section):
         rows = []

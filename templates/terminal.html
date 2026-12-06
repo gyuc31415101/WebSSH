@@ -97,6 +97,12 @@
         <span>Docker</span>
     </a>
 </li>
+<li>
+    <a href="javascript: void(0);" class="ws-tab" data-tab="site">
+        <i class="mdi mdi-web"></i>
+        <span>网址管理</span>
+    </a>
+</li>
 {% endblock %}
 
 {% block content %}
@@ -130,6 +136,7 @@
     {% include "terminal/_cron.html" %}
     {% include "terminal/_services.html" %}
     {% include "terminal/_docker.html" %}
+    {% include "terminal/_site.html" %}
 </div>
 {% endblock %}
 
@@ -142,6 +149,7 @@
 {% include "terminal/_services_modals.html" %}
 {% include "terminal/_term_modals.html" %}
 {% include "terminal/_docker_modals.html" %}
+{% include "terminal/_site_modals.html" %}
 
 <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -153,8 +161,9 @@ window.WS_ADDR = '{{ server.username }}@{{ server.host }}:{{ server.port }}';
 <script src="{{ url_for('static', filename='js/console/core.js') }}?v=20261205s"></script>
 <script src="{{ url_for('static', filename='js/console/term.js') }}?v=20261205s"></script>
 <script src="{{ url_for('static', filename='js/console/files.js') }}?v=20261205s"></script>
-<script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261205t"></script>
-<script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261205t"></script>
+<script src="{{ url_for('static', filename='js/console/overview.js') }}?v=20261206b"></script>
+<script src="{{ url_for('static', filename='js/console/network.js') }}?v=20261206c"></script>
 <script src="{{ url_for('static', filename='js/console/system.js') }}?v=20261205z"></script>
 <script src="{{ url_for('static', filename='js/console/docker.js') }}?v=20261205w"></script>
+<script src="{{ url_for('static', filename='js/console/site.js') }}?v=20261205a"></script>
 {% endblock %}

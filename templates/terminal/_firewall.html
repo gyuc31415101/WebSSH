@@ -28,8 +28,8 @@
                         <div class="card-header"><h5 class="card-title mb-0 font-size-15">添加规则</h5></div>
                         <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap">
                             <input type="text" class="form-control form-control-sm ws-mono" id="fwPort" placeholder="端口，如 8080 或 8000:8010" style="width:230px">
-                            <select class="form-select form-select-sm" id="fwProto" style="width:92px">
-                                <option>tcp</option><option>udp</option>
+                            <select class="form-select form-select-sm" id="fwProto" style="width:110px">
+                                <option>tcp</option><option>udp</option><option value="both">tcp+udp</option>
                             </select>
                             <select class="form-select form-select-sm" id="fwAct" style="width:132px">
                                 <option value="allow">允许 ALLOW</option><option value="deny">拒绝 DENY</option>
@@ -76,8 +76,8 @@
                                 <div class="px-3 pt-2 pb-1 d-flex align-items-center gap-2 flex-wrap">
                                     <span class="font-size-12 text-muted">屏蔽期间对应 IP 的所有入站连接将被丢弃</span>
                                     <div class="ms-auto d-flex gap-1">
-                                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="banFailedAll()"><i class="mdi mdi-shield-lock-outline me-1"></i>一键屏蔽失败 IP</button>
-                                        <button type="button" class="btn btn-sm btn-soft-secondary waves-effect" onclick="unbanAll()"><i class="mdi mdi-shield-off-outline me-1"></i>一键解除全部</button>
+                                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="banFailedAll(this)"><i class="mdi mdi-shield-lock-outline me-1"></i>一键屏蔽失败 IP</button>
+                                        <button type="button" class="btn btn-sm btn-soft-secondary waves-effect" onclick="unbanAll(this)"><i class="mdi mdi-shield-off-outline me-1"></i>一键解除全部</button>
                                     </div>
                                 </div>
                                 <div class="table-responsive fw-table-area" id="banArea">
@@ -114,7 +114,7 @@
                     <div class="card-header d-flex align-items-center gap-2">
                         <h5 class="card-title mb-0 font-size-15">SSH 登录日志</h5>
                         <span class="badge badge-soft-secondary ws-mono ms-auto" id="sshLogSrc">-</span>
-                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="banFailedAll()" title="永久屏蔽近期所有登录失败的 IP"><i class="mdi mdi-shield-lock-outline"></i> 一键屏蔽失败 IP</button>
+                        <button type="button" class="btn btn-sm btn-soft-danger waves-effect" onclick="banFailedAll(this)" title="永久屏蔽近期所有登录失败的 IP"><i class="mdi mdi-shield-lock-outline"></i> 一键屏蔽失败 IP</button>
                         <button type="button" class="btn btn-sm btn-light waves-effect" onclick="loadSshLog()"><i class="mdi mdi-refresh"></i> 刷新</button>
                     </div>
                     <div class="card-body py-2 d-flex align-items-center gap-2 flex-wrap" id="sshLogStats"></div>

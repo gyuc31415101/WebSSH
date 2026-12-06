@@ -7,6 +7,7 @@
 
 /* ---------------- 设备总览 ---------------- */
 let ovTimer = null, ovPrevNets = null, ovPrevT = 0, ovHist = [], OV = null;
+let ovErrShown = false;
 let ovChartMode = 'net';
 let ovRangeMode = 'live', OV_HIST = [], lastHistFetch = 0;
 function startOverview() { loadOverview(); ovTimer = setInterval(loadOverview, 5000); }
@@ -60,7 +61,9 @@ function ovChartTab(m) {
 }
 async function loadOverview() {
   const r = await fetch(`/api/servers/${SID}/stats`).then(x => x.json()).catch(() => ({ok: false}));
-  if (!r.ok || !document.getElementById('pane-overview').classList.contains('active')) return;
+  if (!document.getElementById('pane-overview').classList.contains('active')) return;
+  if (!r.ok) { renderOvError(r.msg || '状态采集失败'); return; }
+  ovErrShown = false;
   OV = r.stats;
   const now = Date.now();
   const rates = {};
@@ -86,59 +89,121 @@ async function loadOverview() {
   renderOverview();
   loadOvSsh();
 }
+// 采集失败时给出可见提示（域名无法解析 / SSH 断连等），避免页面静默空白
+function renderOvError(msg) {
+  if (ovErrShown) return;
+  ovErrShown = true;
+  document.getElementById('ovRings').innerHTML = `<div class="card" style="grid-column:1/-1"><div class="card-body">
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <i class="mdi mdi-lan-disconnect text-danger font-size-24"></i>
+      <div class="flex-grow-1">
+        <div class="font-size-15">设备总览数据获取失败</div>
+        <div class="text-muted font-size-13">${esc(msg)}</div>
+      </div>
+      <button class="btn btn-sm btn-soft-primary waves-effect flex-shrink-0" onclick="ovRetry()"><i class="mdi mdi-refresh me-1"></i>重试</button>
+    </div></div></div>`;
+}
+function ovRetry() { ovErrShown = false; loadOverview(); }
 function ovRingSvg(pct, color) {
   const c = 2 * Math.PI * 35;
   const v = Math.max(0, Math.min(100, pct || 0));
   const col = color || '#2AB57D';
   const track = themeColor('--bs-border-color', '#eceef2');
-  return `<svg width="86" height="86" viewBox="0 0 86 86">
+  return `<svg width="74" height="74" viewBox="0 0 86 86">
     <circle cx="43" cy="43" r="35" fill="none" stroke="${track}" stroke-width="7"/>
     <circle cx="43" cy="43" r="35" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round"
       stroke-dasharray="${(c * v / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 43 43)"/></svg>
     <span class="pct" style="color:${col}">${Math.round(v)}<i>%</i></span>`;
 }
+// 使用率统一语义色：<60 绿 / 60-80 黄 / >80 红（环形、进度条、分区百分比共用）
+const ovCol = p => p < 60 ? '#2AB57D' : p <= 80 ? '#F1B44C' : '#FD625E';
 function renderOverview() {
   const s = OV;
   const mem = s.mem || {percent: 0, used: 0, total: 0};
+  const swap = s.swap || {percent: 0, used: 0, total: 0};
   const root = (s.disks || []).find(d => d.mount === '/') || (s.disks || [])[0] || {percent: 0, used: 0, total: 0};
-  const load1 = parseFloat((s.load || ['0'])[0]) || 0;
+  const ld = s.load || ['-', '-', '-'];
+  const load1 = parseFloat(ld[0]) || 0;
   const loadPct = s.cpu_count ? Math.min(100, load1 * 100 / s.cpu_count) : 0;
   const loadTxt = loadPct < 50 ? '运行流畅' : loadPct < 80 ? '负载偏高' : '负载过高';
-  const upCard = `<div class="card"><div class="card-body ws-ring ws-plain">
+  // 统一卡片结构：图标+标签 / 主值 / 副标题 / 右侧固定尺寸环形，保证六卡对齐
+  const hostSub = [s.hostname, s.os].filter(Boolean).join(' · ');
+  const upCard = `<div class="card"><div class="card-body ws-ring">
     <div class="flex-grow-1 overflow-hidden">
-      <div class="ws-k">运行时间</div>
-      <div class="ws-v" style="font-size:21px" title="${esc(s.uptime || '')}">${esc(s.uptime || '-')}</div>
-      <div class="ws-sub" title="${esc(s.os || '')}">${esc(s.os || '-')}</div>
-      <div class="ws-sub">主机 ${esc(s.hostname || '')}</div>
-    </div></div></div>`;
-  const ringCol = p => p < 60 ? '#2AB57D' : p <= 80 ? '#F1B44C' : '#FD625E';
+      <div class="ws-k"><i class="mdi mdi-clock-outline"></i>运行时间</div>
+      <div class="ws-v" title="${esc(s.uptime || '')}">${esc(s.uptime || '-')}</div>
+      <div class="ws-sub" title="${esc(hostSub)}">${esc(hostSub) || '&nbsp;'}</div>
+    </div><div class="ws-hosticon"><i class="mdi mdi-server-network"></i></div></div></div>`;
   document.getElementById('ovRings').innerHTML = upCard + [
-    ['负载', loadTxt, loadPct, ''],
-    ['CPU', `${s.cpu_count || 0}核心`, s.cpu_percent, s.model || ''],
-    ['内存', `${fmtSize(mem.used)} / ${fmtSize(mem.total)}`, mem.percent, ''],
-    ['磁盘', `${fmtSize(root.used)} / ${fmtSize(root.total)}`, root.percent, `挂载 ${root.mount || '/'}`],
-  ].map(([k, v, p, sub]) => `<div class="card"><div class="card-body ws-ring">
+    ['负载', 'mdi-speedometer', loadTxt, loadPct, `1m ${ld[0]} · 5m ${ld[1]} · 15m ${ld[2]}`],
+    ['CPU', 'mdi-chip', `${s.cpu_count || 0} 核心`, s.cpu_percent, s.model || ''],
+    ['内存', 'mdi-memory', `${fmtSize(mem.used)} / ${fmtSize(mem.total)}`, mem.percent,
+      mem.avail != null ? `可用 ${fmtSize(mem.avail)}` : ''],
+    ['Swap', 'mdi-swap-horizontal', swap.total ? `${fmtSize(swap.used)} / ${fmtSize(swap.total)}` : '未启用',
+      swap.percent || 0, swap.total ? '交换分区' : '未配置交换分区'],
+    ['磁盘', 'mdi-harddisk', `${fmtSize(root.used)} / ${fmtSize(root.total)}`, root.percent, `挂载 ${root.mount || '/'}`],
+  ].map(([k, icon, v, p, sub]) => `<div class="card"><div class="card-body ws-ring">
     <div class="flex-grow-1 overflow-hidden">
-      <div class="ws-k">${k}</div>
+      <div class="ws-k"><i class="mdi ${icon}"></i>${k}</div>
       <div class="ws-v" title="${esc(String(v))}">${esc(String(v))}</div>
-      ${sub ? `<div class="ws-sub" title="${esc(sub)}">${esc(sub)}</div>` : ''}
-    </div><div class="ws-rg">${ovRingSvg(p, ringCol(p))}</div></div></div>`).join('');
+      <div class="ws-sub" title="${esc(sub)}">${esc(sub) || '&nbsp;'}</div>
+    </div><div class="ws-rg">${ovRingSvg(p, ovCol(p))}</div></div></div>`).join('');
   const sel = document.getElementById('ovIfSel');
   const cur = sel.value || 'all';
   sel.innerHTML = '<option value="all">全部</option>' + (s.nets || []).filter(n => n.iface !== 'lo')
     .map(n => `<option value="${esc(n.iface)}">${esc(n.iface)}</option>`).join('');
   sel.value = cur;
+  // 百分比单元格：数值 + 迷你占比条（CPU% 可超 100，条宽截断到 100）
+  const pctCell = v => `<div class="d-flex align-items-center gap-2">
+    <span class="ws-mono font-size-12 flex-shrink-0">${esc(v)}</span>
+    <div class="progress ws-progress ws-cellbar flex-grow-1">
+      <div class="progress-bar" style="width:${Math.min(100, parseFloat(v) || 0)}%;background:${ovCol(parseFloat(v) || 0)}"></div>
+    </div></div>`;
   const procRows = rows => (rows || []).map(p => `<tr>
-    <td>${esc(p.pid)}</td><td>${esc(p.cpu)}</td><td>${esc(p.mem)}</td><td>${esc(p.user)}</td>
+    <td class="ws-mono">${esc(p.pid)}</td><td>${pctCell(p.cpu)}</td><td>${pctCell(p.mem)}</td><td>${esc(p.user)}</td>
     <td class="ws-cmd text-muted" title="${esc(p.cmd)}">${esc(p.cmd)}</td>
     <td><button class="btn btn-sm btn-soft-danger waves-effect" onclick="killProc(${parseInt(p.pid, 10)}, '${esc(p.cmd)}')">结束</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="text-center text-muted py-3">暂无数据</td></tr>';
   document.querySelector('#ovTopCpu tbody').innerHTML = procRows(s.top_cpu);
   document.querySelector('#ovTopMem tbody').innerHTML = procRows(s.top_mem);
-  const ld = s.load || ['-', '-', '-'];
   document.getElementById('ovLoadNow').innerHTML =
     `<span class="text-success">1m ${ld[0]}</span> · <span style="color:#F79F3F">5m ${ld[1]}</span> · <span class="text-primary">15m ${ld[2]}</span>`;
+  renderOvInfo();
   renderChips(); drawOvChart();
+}
+/* --- 核心负载 / 磁盘分区 / 系统信息：复用同一次 stats 采样，无额外请求 --- */
+function renderOvInfo() {
+  const s = OV;
+  const cores = s.percpu || [];
+  document.getElementById('ovCoreInfo').textContent = cores.length ? `${cores.length} 核心` : '';
+  document.getElementById('ovCores').innerHTML = cores.map((p, i) => `<div class="ws-core">
+    <span class="ws-core-k">CPU${i}</span>
+    <div class="progress ws-progress flex-grow-1"><div class="progress-bar" style="width:${Math.min(100, p)}%;background:${ovCol(p)}"></div></div>
+    <span class="ws-core-v ws-mono">${p}%</span></div>`).join('')
+    || '<div class="text-muted font-size-13">暂无核心采样数据</div>';
+  const disks = s.disks || [];
+  document.getElementById('ovDiskInfo').textContent = disks.length ? `${disks.length} 个分区` : '';
+  document.getElementById('ovDisks').innerHTML = disks.map(d => `<div class="ws-disk">
+    <div class="d-flex align-items-center gap-2 font-size-12">
+      <span class="ws-mono text-truncate" title="${esc(d.dev || '')} ${esc(d.mount)}">${esc(d.mount)}</span>
+      ${d.fstype ? `<span class="badge badge-soft-secondary flex-shrink-0">${esc(d.fstype)}</span>` : ''}
+      <span class="ms-auto text-muted flex-shrink-0">${fmtSize(d.used)} / ${fmtSize(d.total)}</span>
+      <b class="ws-mono flex-shrink-0" style="color:${ovCol(d.percent)}">${d.percent}%</b>
+    </div>
+    <div class="progress ws-progress mt-1"><div class="progress-bar" style="width:${d.percent}%;background:${ovCol(d.percent)}"></div></div>
+  </div>`).join('') || '<div class="text-muted font-size-13">暂无分区数据</div>';
+  const sock = s.sock || {};
+  const tiles = [
+    ['进程数', s.processes != null ? s.processes : '-'],
+    ['TCP 连接', sock.tcp != null ? sock.tcp : '-'],
+    ['UDP 套接字', sock.udp != null ? sock.udp : '-'],
+    ['登录用户', s.users != null ? s.users : '-'],
+  ];
+  const infoRows = [['操作系统', s.os], ['内核版本', s.kernel], ['CPU 型号', s.model], ['主机名', s.hostname]];
+  document.getElementById('ovSysinfo').innerHTML = `
+    <div class="ws-tiles">${tiles.map(([k, v]) => `<div class="ws-tile"><b class="ws-mono">${v}</b><span>${k}</span></div>`).join('')}</div>
+    <div class="ws-infolist">${infoRows.map(([k, v]) => `<div class="ws-info-row">
+      <span>${k}</span><b class="text-truncate" title="${esc(v || '')}">${esc(v || '-')}</b></div>`).join('')}</div>`;
 }
 async function killProc(pid, cmd) {
   if (!confirm(`结束进程 PID ${pid}？\n命令：${cmd}\n\n将发送 SIGTERM 信号；结束关键进程可能影响服务或当前连接。`)) return;
