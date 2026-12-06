@@ -1,4 +1,5 @@
 """SQLite 数据层：账户、服务器、审计、快捷命令、监控历史与告警"""
+import json
 import os
 import re
 import sqlite3
@@ -137,6 +138,19 @@ def init_db():
             metric TEXT NOT NULL,
             value REAL NOT NULL,
             created_at TEXT DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS env_catalogs (
+            env TEXT PRIMARY KEY,
+            stable TEXT DEFAULT '[]',
+            dev TEXT DEFAULT '[]',
+            urls TEXT DEFAULT '{}',
+            eol TEXT DEFAULT '[]',
+            updated_at TEXT DEFAULT (datetime('now','localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT DEFAULT (datetime('now','localtime'))
         );
     ''')
     _add_columns(cur, 'servers', {
@@ -301,8 +315,11 @@ def audit(username, ip, action, target='', detail=''):
     conn = get_db()
     conn.execute('INSERT INTO audit_logs (username, ip, action, target, detail) VALUES (?,?,?,?,?)',
                  (username or '-', ip or '-', action, str(target)[:200], str(detail)[:500]))
+    # 保留条数可在「配置管理 · 其他配置」中调整
+    row = conn.execute("SELECT value FROM settings WHERE key = 'audit_keep'").fetchone()
+    keep = int(row[0]) if row and str(row[0]).isdigit() else 5000
     conn.execute('DELETE FROM audit_logs WHERE id <= '
-                 '(SELECT MAX(id) FROM audit_logs) - 5000')
+                 '(SELECT MAX(id) FROM audit_logs) - ?', (keep,))
     conn.commit()
     conn.close()
 
@@ -645,6 +662,50 @@ def set_nginx_setting(server_id, conf_path, bin_path=''):
 def delete_nginx_setting(server_id):
     conn = get_db()
     conn.execute('DELETE FROM nginx_settings WHERE server_id = ?', (server_id,))
+    conn.commit()
+    conn.close()
+
+
+# ---------------- 平台配置（配置管理 · 其他配置） ----------------
+
+def get_setting(key, default=''):
+    conn = get_db()
+    row = conn.execute('SELECT value FROM settings WHERE key = ?', (key,)).fetchone()
+    conn.close()
+    return row['value'] if row else default
+
+
+def set_setting(key, value):
+    conn = get_db()
+    conn.execute(
+        'INSERT INTO settings (key, value) VALUES (?,?) '
+        'ON CONFLICT(key) DO UPDATE SET value=excluded.value, '
+        'updated_at=datetime("now","localtime")', (key, str(value)))
+    conn.commit()
+    conn.close()
+
+
+# ---------------- 软件版本目录（网站管理运行环境） ----------------
+
+def get_env_catalog(env):
+    conn = get_db()
+    row = conn.execute('SELECT * FROM env_catalogs WHERE env = ?', (env,)).fetchone()
+    conn.close()
+    if row is None:
+        return None
+    return {'stable': json.loads(row['stable']), 'dev': json.loads(row['dev']),
+            'urls': json.loads(row['urls']), 'eol': json.loads(row['eol']),
+            'updated_at': row['updated_at']}
+
+
+def set_env_catalog(env, stable, dev, urls=None, eol=None):
+    conn = get_db()
+    conn.execute(
+        'INSERT INTO env_catalogs (env, stable, dev, urls, eol) VALUES (?,?,?,?,?) '
+        'ON CONFLICT(env) DO UPDATE SET stable=excluded.stable, dev=excluded.dev, '
+        'urls=excluded.urls, eol=excluded.eol, updated_at=datetime("now","localtime")',
+        (env, json.dumps(stable or []), json.dumps(dev or []),
+         json.dumps(urls or {}), json.dumps(eol or [])))
     conn.commit()
     conn.close()
 

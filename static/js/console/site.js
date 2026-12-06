@@ -204,7 +204,7 @@ function stTaskCloseModals() {
   });
 }
 
-/* --- 环境版本安装 / 切换（稳定/开发各 10 个大版本，多版本并存） --- */
+/* --- 环境版本安装 / 切换（目录由主菜单「软件版本」维护，多版本并存） --- */
 let stVerEnv = null, stVerBusy = false;
 async function stVerOpen(env) {
   if (!stEnv || !stEnv.envs[env]) return;
@@ -252,9 +252,9 @@ async function stVerOpen(env) {
     if ((r.installed || []).length)
       groups.push(`<optgroup label="已安装版本">${r.installed.map(opt).join('')}</optgroup>`);
     if ((r.stable || []).length)
-      groups.push(`<optgroup label="稳定版本（最新 10 个）">${r.stable.map(opt).join('')}</optgroup>`);
+      groups.push(`<optgroup label="稳定版本">${r.stable.map(opt).join('')}</optgroup>`);
     if ((r.dev || []).length)
-      groups.push(`<optgroup label="开发版本（最新 10 个）">${r.dev.map(opt).join('')}</optgroup>`);
+      groups.push(`<optgroup label="开发版本">${r.dev.map(opt).join('')}</optgroup>`);
   }
   groups.push('<option value="">默认版本（系统软件源）</option>');
   sel.innerHTML = groups.join('');
@@ -263,7 +263,7 @@ async function stVerOpen(env) {
   if (r.ok && (r.stable || []).length) sel.value = r.stable[0];
   if (!r.ok) {
     const m = document.getElementById('stVerMsg');
-    m.textContent = '版本列表获取失败: ' + (r.msg || '') + '，仍可选择软件源默认版本安装';
+    m.textContent = '版本列表获取失败: ' + (r.msg || '') + '，可在主菜单「软件版本」中维护，或选择软件源默认版本安装';
     m.classList.remove('d-none');
   }
 }

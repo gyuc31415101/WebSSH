@@ -16,6 +16,7 @@ from flask_sock import Sock
 
 import database
 import docker_manager
+import env_catalog
 import site_manager
 import ssh_manager
 from ssh_manager import pool
@@ -24,7 +25,6 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('WEBSSH_SECRET', 'webssh-dev-secret-change-me')
 app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 上传上限 500MB
 app.config['TEMPLATES_AUTO_RELOAD'] = True  # 模板修改无需重启
-app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
 sock = Sock(app)
 
 # 请求日志落盘，便于排查上传等接口问题
@@ -40,6 +40,19 @@ _err_logger.addHandler(_errors)
 _err_logger.setLevel(logging.INFO)
 
 database.init_db()
+
+
+def _int_setting(key, default, lo, hi):
+    """读整型平台配置，非法/缺失回退默认值并限幅"""
+    try:
+        v = int(database.get_setting(key, str(default)))
+    except ValueError:
+        v = default
+    return min(hi, max(lo, v))
+
+
+# 登录会话有效期可在「配置管理 · 其他配置」中调整
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=_int_setting('session_hours', 8, 1, 720))
 
 
 def login_required(fn):
@@ -154,6 +167,127 @@ def _fmt_size(n):
     if n >= 1024 * 1024:
         return f'{n / 1024 / 1024:.1f} MB'
     return f'{max(1, round(n / 1024))} KB'
+
+
+# ---------------- 配置管理（软件版本 / 其他配置） ----------------
+
+@app.route('/versions')
+@login_required
+def versions_page():
+    return render_template('versions.html', username=session['username'])
+
+
+def _ver(fn):
+    """软件版本 API 统一异常转 JSON"""
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (ValueError, IOError) as e:
+            return jsonify({'ok': False, 'msg': str(e)})
+    return wrapper
+
+
+@app.route('/api/versions')
+@login_required
+@_ver
+def api_versions_list():
+    """各环境版本目录（仅读库，不访问外网；未入库环境由页面引导手动获取）"""
+    envs = []
+    for env, label in env_catalog.LABELS.items():
+        cat = database.get_env_catalog(env)
+        envs.append({'env': env, 'label': label, 'initialized': cat is not None,
+                     'stable': (cat or {}).get('stable', []),
+                     'dev': (cat or {}).get('dev', []),
+                     'eol': (cat or {}).get('eol', []),
+                     'updated_at': (cat or {}).get('updated_at', '')})
+    return jsonify({'ok': True, 'envs': envs})
+
+
+@app.route('/api/versions/refresh', methods=['POST'])
+@login_required
+@_ver
+def api_versions_refresh():
+    """从官方源刷新默认版本目录；env 为空时刷新全部环境"""
+    env = (request.get_json(silent=True) or {}).get('env', '')
+    _audit('刷新软件版本', detail=env or '全部')
+    if env:
+        env_catalog.refresh(env)
+        return jsonify({'ok': True, 'msg': f'{env_catalog.LABELS[env]} 版本目录已更新'})
+    failed = []
+    for e in env_catalog.LABELS:
+        try:
+            env_catalog.refresh(e)
+        except (ValueError, IOError) as ex:
+            failed.append(f'{env_catalog.LABELS[e]}: {ex}')
+    if failed:
+        return jsonify({'ok': False, 'msg': '部分环境刷新失败：' + '；'.join(failed)[:400]})
+    return jsonify({'ok': True, 'msg': '全部版本目录已更新'})
+
+
+@app.route('/api/versions/add', methods=['POST'])
+@login_required
+@_ver
+def api_versions_add():
+    d = request.get_json(silent=True) or {}
+    env, channel, version = d.get('env', ''), d.get('channel', ''), (d.get('version') or '').strip()
+    _audit('添加软件版本', detail=f'{env} {channel} {version}')
+    env_catalog.add_version(env, channel, version)
+    return jsonify({'ok': True, 'msg': f'已添加 {env_catalog.LABELS[env]} {version}'})
+
+
+@app.route('/api/versions/remove', methods=['POST'])
+@login_required
+@_ver
+def api_versions_remove():
+    d = request.get_json(silent=True) or {}
+    env, channel, version = d.get('env', ''), d.get('channel', ''), d.get('version', '')
+    _audit('移除软件版本', detail=f'{env} {channel} {version}')
+    env_catalog.remove_version(env, channel, version)
+    return jsonify({'ok': True, 'msg': f'已移除 {env_catalog.LABELS[env]} {version}'})
+
+
+# 其他配置项：键 -> (默认值, 最小值, 最大值)
+SETTINGS_DEF = {
+    'audit_keep': (5000, 100, 100000),   # 审计日志保留条数
+    'stats_days': (7, 1, 365),           # 监控历史保留天数
+    'session_hours': (8, 1, 720),        # 登录会话有效期（小时）
+}
+
+
+@app.route('/api/settings')
+@login_required
+@_ver
+def api_settings_get():
+    return jsonify({'ok': True, 'settings': {
+        k: _int_setting(k, *v) for k, v in SETTINGS_DEF.items()}})
+
+
+@app.route('/api/settings', methods=['POST'])
+@login_required
+@_ver
+def api_settings_save():
+    d = request.get_json(silent=True) or {}
+    changed = {}
+    for k, (default, lo, hi) in SETTINGS_DEF.items():
+        if k not in d:
+            continue
+        try:
+            v = int(d[k])
+        except (TypeError, ValueError):
+            raise ValueError(f'配置项 {k} 需为整数')
+        if not lo <= v <= hi:
+            raise ValueError(f'配置项 {k} 需在 {lo}~{hi} 之间')
+        database.set_setting(k, v)
+        changed[k] = v
+    if not changed:
+        raise ValueError('未提交任何配置项')
+    # 会话有效期即时生效（已登录会话在下次请求时按新值顺延）
+    app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=_int_setting('session_hours', 8, 1, 720))
+    _audit('修改平台配置', detail=json.dumps(changed, ensure_ascii=False))
+    return jsonify({'ok': True, 'msg': '配置已保存'})
 
 
 # ---------------- 登录 / 账户 ----------------
@@ -2095,12 +2229,27 @@ def _stats_sampler():
                     database.add_alert_event(r['id'], sid, r['metric'], v)
             if time.time() - last_purge > 86400:
                 last_purge = time.time()
-                database.purge_stats()
+                database.purge_stats(_int_setting('stats_days', 7, 1, 365) * 86400)
         except Exception:
             _err_logger.exception('stats sampler error')
 
 
 threading.Thread(target=_stats_sampler, daemon=True).start()
+
+
+def _seed_env_catalogs():
+    """安装/启动后后台自动获取未初始化的软件版本目录（稳定/开发各 10 个），
+    用户无需先到「配置管理」手动获取；已维护的目录不覆盖，失败仅记日志，
+    页面自动加载与手动刷新仍可兜底"""
+    for env in env_catalog.LABELS:
+        try:
+            if database.get_env_catalog(env) is None:
+                env_catalog.refresh(env)
+        except Exception as e:
+            _err_logger.info(f'auto fetch {env} versions failed: {e}')
+
+
+threading.Thread(target=_seed_env_catalogs, daemon=True).start()
 
 
 def parse_bind(text):

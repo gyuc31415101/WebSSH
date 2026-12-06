@@ -227,7 +227,7 @@ def _current_version(env, raw):
 
 
 def env_versions(sid, env):
-    """官方版本目录（稳定/开发各 10 个大版本）+ 远端已装版本 + 当前生效版本"""
+    """「软件版本」维护的版本目录 + 远端已装版本 + 当前生效版本"""
     if env not in ENVS:
         raise ValueError('未知的环境类型')
     cat = env_catalog.get_catalog(env)

@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+
+{% block title %}配置管理 - WebSSH 管理平台{% endblock %}
+
+{% block menu %}
+<li class="menu-title">管理</li>
+
+<li>
+    <a href="{{ url_for('index') }}">
+        <i class="mdi mdi-server-network"></i>
+        <span>服务器列表</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('batch_page') }}">
+        <i class="mdi mdi-console-network-outline"></i>
+        <span>批量执行</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('audit_page') }}">
+        <i class="mdi mdi-clipboard-text-clock-outline"></i>
+        <span>操作审计</span>
+    </a>
+</li>
+<li>
+    <a href="{{ url_for('backup_page') }}">
+        <i class="mdi mdi-database-sync"></i>
+        <span>备份恢复</span>
+    </a>
+</li>
+<li class="mm-active">
+    <a href="{{ url_for('versions_page') }}">
+        <i class="mdi mdi-cog-outline"></i>
+        <span>配置管理</span>
+    </a>
+</li>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+            <h4 class="mb-sm-0 font-size-18">配置管理</h4>
+            <div class="page-title-right">
+                <ol class="breadcrumb m-0">
+                    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">首页</a></li>
+                    <li class="breadcrumb-item active">配置管理</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 配置管理 Tab：后续新增配置项时在此追加 nav-item 与对应 tab-pane -->
+<ul class="nav nav-tabs mb-3" id="cfgTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <a class="nav-link active" id="cfgTab-versions" data-bs-toggle="tab" href="#cfgPane-versions"
+           role="tab" aria-controls="cfgPane-versions" aria-selected="true">
+            <i class="mdi mdi-package-variant-closed me-1"></i>软件版本
+        </a>
+    </li>
+    <li class="nav-item" role="presentation">
+        <a class="nav-link" id="cfgTab-general" data-bs-toggle="tab" href="#cfgPane-general"
+           role="tab" aria-controls="cfgPane-general" aria-selected="false">
+            <i class="mdi mdi-tune me-1"></i>其他配置
+        </a>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="cfgPane-versions" role="tabpanel" aria-labelledby="cfgTab-versions">
+        <div class="card">
+            <div class="card-body py-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-primary waves-effect waves-light" id="btnVerRefreshAll" onclick="verRefresh('', this)">
+                        <i class="mdi mdi-refresh me-1"></i>全部刷新
+                    </button>
+                    <span class="font-size-12 text-muted">安装/启动后自动从各官方源获取最新 10 个稳定版本 + 10 个开发版本，可手动增删；网站管理安装 / 切换版本时默认使用此处目录</span>
+                    <span class="font-size-12 text-muted ms-auto">刷新需 WebSSH 所在机器可访问外网</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="row" id="verCards">
+            <div class="col-12 text-center text-muted py-5">
+                <div class="spinner-border spinner-border-sm text-primary me-2"></div>版本目录加载中...
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="cfgPane-general" role="tabpanel" aria-labelledby="cfgTab-general">
+        <div class="row">
+            <div class="col-xl-6">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="font-size-15 mb-3">平台参数</h5>
+                        <div class="mb-3">
+                            <label class="form-label" for="cfgAuditKeep">审计日志保留条数</label>
+                            <input type="number" class="form-control" id="cfgAuditKeep" min="100" max="100000" step="100">
+                            <div class="form-text">超出后自动清理最旧记录，默认 5000，范围 100~100000</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="cfgStatsDays">监控历史保留天数</label>
+                            <input type="number" class="form-control" id="cfgStatsDays" min="1" max="365">
+                            <div class="form-text">服务器监控采样数据保留天数，默认 7，范围 1~365，每日自动清理</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="cfgSessionHours">登录会话有效期（小时）</label>
+                            <input type="number" class="form-control" id="cfgSessionHours" min="1" max="720">
+                            <div class="form-text">登录后超过该时长未操作需重新登录，默认 8，范围 1~720，保存后即时生效</div>
+                        </div>
+                        <button type="button" class="btn btn-primary waves-effect waves-light" id="btnCfgSave" onclick="cfgSave()">
+                            <i class="mdi mdi-content-save me-1"></i>保存配置
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function postJson(url, body) {
+    try {
+        const resp = await fetch(url, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body || {}),
+        });
+        const ct = resp.headers.get('content-type') || '';
+        return ct.includes('application/json') ? await resp.json()
+            : {ok: false, msg: `服务响应异常（HTTP ${resp.status}），请重启 WebSSH 服务后重试`};
+    } catch (e) { return {ok: false, msg: e.message}; }
+}
+
+/* --- 目录加载 / 渲染 --- */
+/* 首次进入自动拉取未初始化环境的默认版本；每环境仅自动尝试一次，失败后可手动刷新 */
+const verAutoTried = new Set(), verAutoPending = new Set();
+async function verLoad() {
+    const r = await fetch('/api/versions').then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+    if (!r.ok) {
+        document.getElementById('verCards').innerHTML =
+            `<div class="col-12"><div class="alert alert-danger">版本目录加载失败: ${esc(r.msg || '')}</div></div>`;
+        return;
+    }
+    const auto = r.envs.filter(e => !e.initialized && !verAutoTried.has(e.env));
+    auto.forEach(e => { verAutoTried.add(e.env); verAutoPending.add(e.env); });
+    document.getElementById('verCards').innerHTML = r.envs.map(verCard).join('');
+    auto.forEach(e => verAutoFetch(e.env, e.label));
+}
+
+async function verAutoFetch(env, label) {
+    const r = await postJson('/api/versions/refresh', {env});
+    verAutoPending.delete(env);
+    if (!r.ok) toast(`${label} 默认版本自动获取失败，可点击「刷新」重试`, false);
+    verLoad();
+}
+
+function verBadges(e, channel) {
+    const list = e[channel] || [];
+    if (!list.length) return '<span class="text-muted font-size-12">暂无</span>';
+    const cls = channel === 'stable' ? 'badge-soft-success' : 'badge-soft-warning';
+    return list.map(v =>
+        `<span class="badge ${cls} font-size-12 me-1 mb-1">${esc(v)}${(e.eol || []).includes(v) ? '（已停止支持）' : ''}` +
+        `<a href="javascript:void(0);" class="text-reset ms-1" title="从列表移除该版本" ` +
+        `onclick="verRemove('${e.env}','${channel}','${esc(v)}')">&times;</a></span>`).join('');
+}
+
+function verCard(e) {
+    const lists = e.initialized ? `
+        <div class="mb-2">
+            <div class="font-size-12 text-muted mb-1">稳定版本（${e.stable.length}）</div>
+            ${verBadges(e, 'stable')}
+        </div>
+        <div class="mb-2">
+            <div class="font-size-12 text-muted mb-1">开发版本（${e.dev.length}）</div>
+            ${verBadges(e, 'dev')}
+        </div>` : verAutoPending.has(e.env) ? `
+        <div class="alert alert-light border font-size-12 py-2 mb-2">
+            <span class="spinner-border spinner-border-sm text-primary me-2"></span>正在从官方源获取默认 10 个稳定 + 10 个开发版本...
+        </div>` : `
+        <div class="alert alert-light border font-size-12 py-2 mb-2">
+            <i class="mdi mdi-information-outline me-1"></i>默认版本尚未获取（自动获取失败），点击右上角「刷新」重试，也可在下方手动添加。
+        </div>`;
+    return `
+    <div class="col-xl-6">
+        <div class="card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+                    <h5 class="font-size-15 mb-0">${esc(e.label)}</h5>
+                    <span class="font-size-12 text-muted">${e.updated_at ? '更新于 ' + esc(e.updated_at) : ''}</span>
+                    <button type="button" class="btn btn-sm btn-soft-primary waves-effect py-0 font-size-12 ms-auto"
+                            title="从官方源重新获取默认版本列表（覆盖现有列表）" onclick="verRefresh('${e.env}', this)">
+                        <i class="mdi mdi-refresh me-1"></i>刷新
+                    </button>
+                </div>
+                ${lists}
+                <div class="input-group input-group-sm mt-2">
+                    <select class="form-select" style="max-width:110px" id="verCh-${e.env}">
+                        <option value="stable">稳定版本</option>
+                        <option value="dev">开发版本</option>
+                    </select>
+                    <input type="text" class="form-control ws-mono" id="verInput-${e.env}" placeholder="手动添加版本号，如 ${e.env === 'java' ? '21' : '1.2.3'}">
+                    <button type="button" class="btn btn-soft-success waves-effect" onclick="verAdd('${e.env}')">
+                        <i class="mdi mdi-plus me-1"></i>添加
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>`;
+}
+
+/* --- 刷新 / 增删 --- */
+async function verRefresh(env, btn) {
+    if (env && !confirm('从官方源重新获取默认版本列表？现有列表（含手动添加的版本）将被覆盖。')) return;
+    if (!env && !confirm('从官方源刷新全部环境的版本列表？现有列表（含手动添加的版本）将被覆盖。')) return;
+    const old = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="mdi mdi-loading mdi-spin me-1"></i>刷新中...';
+    const r = await postJson('/api/versions/refresh', {env});
+    btn.disabled = false;
+    btn.innerHTML = old;
+    toast(r.msg || (r.ok ? '版本目录已更新' : '刷新失败'), r.ok);
+    verLoad();
+}
+
+async function verAdd(env) {
+    const input = document.getElementById('verInput-' + env);
+    const version = input.value.trim();
+    if (!version) { toast('请输入版本号', false); return; }
+    const channel = document.getElementById('verCh-' + env).value;
+    const r = await postJson('/api/versions/add', {env, channel, version});
+    toast(r.msg || (r.ok ? '已添加' : '添加失败'), r.ok);
+    if (r.ok) { input.value = ''; verLoad(); }
+}
+
+async function verRemove(env, channel, version) {
+    if (!confirm(`从${channel === 'stable' ? '稳定' : '开发'}版本列表移除 ${version}？不影响服务器上已安装的版本。`)) return;
+    const r = await postJson('/api/versions/remove', {env, channel, version});
+    toast(r.msg || (r.ok ? '已移除' : '移除失败'), r.ok);
+    if (r.ok) verLoad();
+}
+
+verLoad();
+
+/* --- 其他配置：加载 / 保存 --- */
+async function cfgLoad() {
+    const r = await fetch('/api/settings').then(x => x.json()).catch(e => ({ok: false, msg: e.message}));
+    if (!r.ok) { toast('配置加载失败: ' + (r.msg || ''), false); return; }
+    document.getElementById('cfgAuditKeep').value = r.settings.audit_keep;
+    document.getElementById('cfgStatsDays').value = r.settings.stats_days;
+    document.getElementById('cfgSessionHours').value = r.settings.session_hours;
+}
+
+async function cfgSave() {
+    const body = {
+        audit_keep: document.getElementById('cfgAuditKeep').value.trim(),
+        stats_days: document.getElementById('cfgStatsDays').value.trim(),
+        session_hours: document.getElementById('cfgSessionHours').value.trim(),
+    };
+    for (const [k, v] of Object.entries(body)) {
+        if (!/^\d+$/.test(v)) { toast('配置项需为正整数', false); return; }
+    }
+    const btn = document.getElementById('btnCfgSave');
+    btn.disabled = true;
+    const r = await postJson('/api/settings', body);
+    btn.disabled = false;
+    toast(r.msg || (r.ok ? '配置已保存' : '保存失败'), r.ok);
+    if (r.ok) cfgLoad();
+}
+
+cfgLoad();
+
+/* Tab 切换同步到地址栏 hash，刷新/分享链接后保持所在 Tab */
+document.querySelectorAll('#cfgTabs a[data-bs-toggle="tab"]').forEach(a => {
+    a.addEventListener('shown.bs.tab', () => history.replaceState(null, '', a.getAttribute('href')));
+});
+if (location.hash) {
+    const t = document.querySelector('#cfgTabs a[href="' + location.hash + '"]');
+    if (t) bootstrap.Tab.getOrCreateInstance(t).show();
+}
+</script>
+{% endblock %}
